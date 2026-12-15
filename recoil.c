@@ -17,7 +17,7 @@ static int FuInt_Max(int x, int y)
 
 static char *FuString_Substring(const char *str, size_t len)
 {
-	char *p = malloc(len + 1);
+	char *p = (char *) malloc(len + 1);
 	memcpy(p, str, len);
 	p[len] = '\0';
 	return p;
@@ -62,6 +62,9 @@ typedef enum {
 	RECOILResolution_AMSTRAD1X1,
 	RECOILResolution_AMSTRAD2X1,
 	RECOILResolution_AMSTRAD1X2,
+	RECOILResolution_AMSTRAD_PLUS1X1,
+	RECOILResolution_AMSTRAD_PLUS2X1,
+	RECOILResolution_AMSTRAD_PLUS1X2,
 	RECOILResolution_APPLE_I_I1X1,
 	RECOILResolution_APPLE_I_IE1X2,
 	RECOILResolution_APPLE_I_I_G_S1X1,
@@ -129,7 +132,10 @@ typedef enum {
 	RECOILResolution_SPECTRUM_PROFI1X2,
 	RECOILResolution_SPECTRUM_ULA_PLUS1X1,
 	RECOILResolution_ZX_EVOLUTION1X1,
+	RECOILResolution_ZX_UNO2X2,
 	RECOILResolution_SPECTRUM_NEXT1X1,
+	RECOILResolution_ELEMENT_ZX1X1,
+	RECOILResolution_ELEMENT_ZX1X2,
 	RECOILResolution_TIMEX1X1,
 	RECOILResolution_TIMEX1X2,
 	RECOILResolution_TRS1X1,
@@ -550,8 +556,8 @@ static int RleStream_ReadRle(RleStream *self);
 static bool RleStream_Unpack(RleStream *self, uint8_t *unpacked, int unpackedOffset, int unpackedStride, int unpackedEnd);
 
 /**
- * Uncompresses laiding out bytes vertically column by column,
- * <code>unpackedStride</code> being line width.
+ * Uncompresses bytes laid out vertically, column by column,
+ * with <code>unpackedStride</code> as the line width.
  * Returns <code>true</code> on success, <code>false</code> on error.
  * @param self This <code>RleStream</code>.
  */
@@ -568,7 +574,7 @@ static bool RleStream_UnpackColumns(RleStream *self, uint8_t *unpacked, int unpa
 static bool RleStream_UnpackWords(RleStream *self, uint8_t *unpacked, int unpackedOffset, int unpackedStride, int unpackedEnd);
 
 /**
- * Uncompresses writing first byte to <code>unpacked[unpackedEnd]</code>, <code>unpacked[unpackedEnd - 1]</code>, ...
+ * Uncompresses by writing the first byte to <code>unpacked[unpackedEnd]</code>, <code>unpacked[unpackedEnd - 1]</code>, ...
  * until <code>unpacked[unpackedOffset]</code>.
  * Returns <code>true</code> on success, <code>false</code> on error.
  * @param self This <code>RleStream</code>.
@@ -1132,7 +1138,7 @@ static void RecentInts_Construct(RecentInts *self);
 /**
  * Store the value.
  * Will use the Least Recently Used key.
- * Its previous value is discarded and now it maps to <code>value</code>
+ * Its previous value is discarded. It now maps to <code>value</code>
  * and becomes the Most Recently Used.
  * @param self This <code>RecentInts</code>.
  */
@@ -1461,6 +1467,8 @@ static void RECOIL_DecodeNibbles(RECOIL *self, uint8_t const *content, int conte
 
 static int RECOIL_GetR8G8B8Color(uint8_t const *content, int contentOffset);
 
+static int RECOIL_GetB8G8R8Color(uint8_t const *content, int contentOffset);
+
 static void RECOIL_DecodeR8G8B8Colors(uint8_t const *content, int contentOffset, int count, int *destination, int destinationOffset);
 
 static int RECOIL_GetB5G5R5Color(int c);
@@ -1491,6 +1499,8 @@ static void RECOIL_DecodeScaledBitplanes(RECOIL *self, uint8_t const *content, i
 static bool RECOIL_DecodeMono(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, bool wordAlign);
 
 static bool RECOIL_DecodeBlackAndWhite(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, bool wordAlign, int backgroundColor);
+
+static bool RECOIL_DecodeRleMono(RECOIL *self, RleStream *rle, int color0, int color1);
 
 static bool RECOIL_DecodeRleBlackAndWhite(RECOIL *self, RleStream *rle, int backgroundColor);
 
@@ -1523,9 +1533,9 @@ static void RECOIL_DecodePlayStation(uint8_t const *content, int contentOffset, 
 static int RECOIL_DecodeTimPalette(RECOIL *self, uint8_t const *content, int contentLength, int colors);
 
 static bool RECOIL_DecodeTim(RECOIL *self, uint8_t const *content, int contentLength);
-static const int RECOIL_BBC_PALETTE[16] = { 0, 16711680, 65280, 16776960, 255, 16711935, 65535, 16777215, 0, 16711680, 65280, 16776960, 255, 16711935, 65535, 16777215 };
-static const int RECOIL_BBC_PALETTE2_BIT[4] = { 0, 16711680, 16776960, 16777215 };
-static const int RECOIL_BBC_PALETTE1_BIT[2] = { 0, 16777215 };
+static const int RECOIL_BBC_PALETTE[16] = { 0x0, 0xff0000, 0xff00, 0xffff00, 0xff, 0xff00ff, 0xffff, 0xffffff, 0x0, 0xff0000, 0xff00, 0xffff00, 0xff, 0xff00ff, 0xffff, 0xffffff };
+static const int RECOIL_BBC_PALETTE2_BIT[4] = { 0x0, 0xff0000, 0xffff00, 0xffffff };
+static const int RECOIL_BBC_PALETTE1_BIT[2] = { 0x0, 0xffffff };
 
 static bool RECOIL_DecodeBb0(RECOIL *self, uint8_t const *content, int contentLength, int const *palette);
 
@@ -1549,17 +1559,43 @@ static int RECOIL_GetAmstradHeader(uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeAmstradFnt(RECOIL *self, uint8_t const *content, int contentLength);
 
-static bool RECOIL_DecodeAmstradMode2(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height);
+static int RECOIL_GetAmstradLineOffset(int y, int bytesPerLine, bool overscan);
+
+static void RECOIL_DecodeAmstradMode2Line(RECOIL *self, uint8_t const *content, int lineOffset, int y);
+
+static bool RECOIL_DecodeAmstradMode2(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, RECOILResolution resolution, bool overscan);
 
 static bool RECOIL_DecodeHgb(RECOIL *self, uint8_t const *content, int contentLength);
-static const int RECOIL_AMSTRAD_PALETTE[32] = { 8421504, 8421504, 65408, 16777088, 128, 16711808, 32896, 16744576, 16711808, 16777088, 16776960, 16777215, 16711680, 16711935, 16744448, 16744703,
-	128, 65408, 65280, 65535, 0, 255, 32768, 33023, 8388736, 8454016, 8453888, 8454143, 8388608, 8388863, 8421376, 8421631 };
+static const int RECOIL_AMSTRAD_PALETTE[32] = { 0x808080, 0x808080, 0xff80, 0xffff80, 0x80, 0xff0080, 0x8080, 0xff8080, 0xff0080, 0xffff80, 0xffff00, 0xffffff, 0xff0000, 0xff00ff, 0xff8000, 0xff80ff,
+	0x80, 0xff80, 0xff00, 0xffff, 0x0, 0xff, 0x8000, 0x80ff, 0x800080, 0x80ff80, 0x80ff00, 0x80ffff, 0x800000, 0x8000ff, 0x808000, 0x8080ff };
 
-static int RECOIL_SetAmstradPalette(RECOIL *self, const char *filename);
+static bool RECOIL_SetAmstradFirmwarePalette(RECOIL *self, uint8_t const *content, int contentOffset, int count);
 
-static void RECOIL_DecodeAmstradMode0Line(RECOIL *self, uint8_t const *content, int lineOffset, int y);
+static int RECOIL_SetAmstradPlusPalette(RECOIL *self, uint8_t const *content, int contentOffset, int count);
+
+static bool RECOIL_SetAmstradPalette(RECOIL *self, uint8_t const *content, int contentOffset);
+
+static int RECOIL_ReadAmstradPaletteFile(RECOIL *self, const char *filename);
+
+static bool RECOIL_UnpackConvImgCpc(uint8_t const *content, int contentOffset, int contentLength, uint8_t *unpacked, int unpackedLength);
+
+static int RECOIL_GetAmstradMode0Index(int x, int b);
+
+static void RECOIL_DecodeAmstradMode0Line(RECOIL *self, uint8_t const *content, int lineOffset, int y, int skip);
+
+static bool RECOIL_DecodeAmstradMode0(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, RECOILResolution resolution, bool overscan);
+
+static int RECOIL_GetAmstradMode1Index(int x, int b);
 
 static void RECOIL_DecodeAmstradMode1Line(RECOIL *self, uint8_t const *content, int lineOffset, int y);
+
+static bool RECOIL_DecodeAmstradMode1(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, RECOILResolution resolution, bool overscan);
+
+static bool RECOIL_DecodeAmstradScreen(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, int mode, bool overscan);
+
+static bool RECOIL_DecodeAmstradScrPk(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, uint8_t *unpacked, int width, int height);
+
+static bool RECOIL_DecodeAmstradScrPk2(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, uint8_t *unpacked, int unpackedLength, int width, int height);
 
 static bool RECOIL_DecodeAmstradScr(RECOIL *self, const char *filename, uint8_t const *content, int contentLength);
 
@@ -1569,11 +1605,9 @@ static bool RECOIL_DecodeCm5(RECOIL *self, const char *filename, uint8_t const *
 
 static bool RECOIL_DecodeSgx(RECOIL *self, uint8_t const *content, int contentLength);
 
-static bool RECOIL_SetAmstradFirmwarePalette(RECOIL *self, uint8_t const *content, int contentOffset, int count);
-
 static bool RECOIL_SetAmstradFirmwarePalette16(RECOIL *self, uint8_t const *content);
 
-static bool RECOIL_DecodePphFrame(RECOIL *self, const char *filename, const char *upperExt, const char *lowerExt, uint8_t *bitmap, uint8_t const *pph, int yOffset);
+static bool RECOIL_DecodePphFrame(RECOIL *self, const char *filename, const char *upperExt, const char *lowerExt, uint8_t *bitmap, uint8_t const *pph, int frame);
 
 static bool RECOIL_DecodePph(RECOIL *self, const char *filename, uint8_t const *content, int contentLength);
 
@@ -1585,7 +1619,7 @@ static bool RECOIL_DecodeZp1(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeP(RECOIL *self, uint8_t const *content, int contentLength);
 
-static int RECOIL_GetZxColor(int c);
+static int RECOIL_GetZxPaletteColor(int c);
 
 static void RECOIL_SetZxPalette(RECOIL *self);
 
@@ -1595,7 +1629,9 @@ static void RECOIL_SetZx(RECOIL *self, RECOILResolution resolution, int frames);
 
 static int RECOIL_GetG3R3B2Color(int c);
 
-static void RECOIL_SetUlaPlus(RECOIL *self, uint8_t const *content, int paletteOffset);
+static void RECOIL_SetUlaPlus(RECOIL *self, RECOILResolution resolution, uint8_t const *content, int paletteOffset, int colors);
+
+static int RECOIL_GetZxIndex(int c, int a);
 
 static int RECOIL_GetZxLineOffset(int y);
 
@@ -1609,7 +1645,13 @@ static bool RECOIL_DecodeZxIfl(RECOIL *self, uint8_t const *content, int content
 
 static bool RECOIL_DecodeMcMlt(RECOIL *self, uint8_t const *content, int contentLength, int bitmapOffset);
 
-static bool RECOIL_DecodeZxImg(RECOIL *self, uint8_t const *content, int contentLength);
+static bool RECOIL_DecodeThc(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeThr(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeTcu(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeGsc(RECOIL *self, uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeMg(RECOIL *self, uint8_t const *content, int contentLength);
 
@@ -1647,15 +1689,41 @@ static bool RECOIL_DecodeBspFrame(RECOIL *self, int pixelsOffset, uint8_t const 
 
 static bool RECOIL_DecodeBsp(RECOIL *self, uint8_t const *content, int contentLength);
 
+static bool RECOIL_DecodeRad(RECOIL *self, uint8_t const *content, int contentLength);
+
 static bool RECOIL_DecodeNxi(RECOIL *self, uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeProfiGrf(RECOIL *self, uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeSxg(RECOIL *self, uint8_t const *content, int contentLength);
 
+static bool RECOIL_DecodeSkl(RECOIL *self, uint8_t const *content, int contentLength);
+
+static void RECOIL_DecodeHrcScreen(RECOIL *self, uint8_t const *content, int contentOffset, int yOffset, int key);
+
+static bool RECOIL_DecodeHrc(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeHkl(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeHgs(RECOIL *self, uint8_t const *content, int contentLength);
+
+static void RECOIL_SetElementZxPalette(RECOIL *self, uint8_t const *content, int paletteOffset, int colors, int c);
+
+static void RECOIL_DecodeHrxScreen(RECOIL *self, uint8_t const *content, int contentOffset, int key);
+
+static bool RECOIL_DecodeHrx(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeXkl(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeHgfx(RECOIL *self, uint8_t const *content, int contentLength, int width, int ultra);
+
+static bool RECOIL_Decode546(RECOIL *self, uint8_t const *content, int contentLength);
+
+static bool RECOIL_DecodeElementZxHam(RECOIL *self, uint8_t const *content, int contentLength);
+
 static void RECOIL_SetMsx1Palette(RECOIL *self);
-static const uint8_t RECOIL_MSX2_DEFAULT_PALETTE[32] = { 0, 0, 0, 0, 17, 6, 51, 7, 23, 1, 39, 3, 81, 1, 39, 6,
-	113, 1, 115, 3, 97, 6, 100, 6, 17, 4, 101, 2, 85, 5, 119, 7 };
+static const uint8_t RECOIL_MSX2_DEFAULT_PALETTE[32] = { 0x0, 0, 0x0, 0, 0x11, 6, 0x33, 7, 0x17, 1, 0x27, 3, 0x51, 1, 0x27, 6,
+	0x71, 1, 0x73, 3, 0x61, 6, 0x64, 6, 0x11, 4, 0x65, 2, 0x55, 5, 0x77, 7 };
 
 static int RECOIL_GetMsxHeader(uint8_t const *content);
 
@@ -1677,7 +1745,7 @@ static bool RECOIL_DecodeSc3(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeSc4(RECOIL *self, uint8_t const *content, int contentLength);
 
-static int RECOIL_GetMsx128Height(const RECOIL *self, uint8_t const *content, int contentLength);
+static int RECOIL_GetMsx128Height(const RECOIL *self, uint8_t const *content, int contentLength, bool sr);
 
 static int RECOIL_ClampU5(int x);
 
@@ -1710,6 +1778,8 @@ static uint8_t const *RECOIL_UnpackSr(uint8_t const *content, int contentLength,
 static bool RECOIL_DecodeSc7(RECOIL *self, const char *filename, uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeSri(RECOIL *self, const char *filename, uint8_t const *content, int contentLength);
+
+static bool RECOIL_IsMsx256Lines(uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeSr7(RECOIL *self, const char *filename, uint8_t const *content, int contentLength);
 
@@ -1860,7 +1930,7 @@ static bool RECOIL_DecodeMag(RECOIL *self, uint8_t const *content, int contentLe
 static bool RECOIL_DecodeVbm(RECOIL *self, uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeBrus(RECOIL *self, uint8_t const *content, int contentLength);
-static const int RECOIL_VIC20_PALETTE[16] = { 0, 16777215, 7152423, 10551032, 9321623, 8313461, 2433936, 16777094, 10773563, 16763041, 15902635, 14417919, 16758015, 14155726, 10328831, 16777161 };
+static const int RECOIL_VIC20_PALETTE[16] = { 0x0, 0xffffff, 0x6d2327, 0xa0fef8, 0x8e3c97, 0x7eda75, 0x252390, 0xffff86, 0xa4643b, 0xffc8a1, 0xf2a7ab, 0xdbffff, 0xffb4ff, 0xd7ffce, 0x9d9aff, 0xffffc9 };
 
 static bool RECOIL_DecodeBp(RECOIL *self, uint8_t const *content, int contentLength);
 
@@ -2388,6 +2458,8 @@ static bool RECOIL_DecodeRgbn(RECOIL *self, uint8_t const *content, int contentO
 
 static bool RECOIL_DecodeRast(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, uint8_t const *unpacked, int width, int height, int bitplanes);
 
+static int RECOIL_DecodeHamPixel(const RECOIL *self, int rgb, int c, int holdBits);
+
 static void RECOIL_DecodeHam(RECOIL *self, uint8_t const *unpacked, int width, int height, int bitplanes, MultiPalette *multiPalette);
 
 static int RECOIL_GetHameNibble(const RECOIL *self, uint8_t const *content, int contentOffset, int x);
@@ -2574,9 +2646,9 @@ static bool RECOIL_DecodePmd(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeApl(RECOIL *self, uint8_t const *content, int contentLength);
 
-static bool RECOIL_GetSprEdPixel(uint8_t const *content, int bitmapOffset, int bitmapStride, int x);
+static bool RECOIL_GetSprEdPixel(uint8_t const *content, int bitmapOffset, int missileOffset, int x);
 
-static int RECOIL_GetSprEdPair(uint8_t const *content, int bitmapOffset, int bitmapStride, int colorOffset, int colorStride, int x, int gap01);
+static int RECOIL_GetSprEdPair(uint8_t const *content, int bitmapOffset, int bitmapStride, int missileOffset, int colorOffset, int colorStride, int x, int gap01);
 
 static bool RECOIL_DecodeSprEd(RECOIL *self, uint8_t const *content, int contentLength);
 
@@ -2754,6 +2826,10 @@ static bool RECOIL_FillSpc(uint8_t *pixels, int x, int y, int pattern);
 
 static bool RECOIL_DecodeAtari8Spc(RECOIL *self, uint8_t const *content, int contentLength);
 
+static bool RECOIL_GetMcmSprite(uint8_t const *content, int x, int y);
+
+static bool RECOIL_DecodeMcm(RECOIL *self, uint8_t const *content, int contentLength);
+
 static bool RECOIL_DecodeHcm(RECOIL *self, uint8_t const *content, int contentLength);
 
 static bool RECOIL_DecodeGed(RECOIL *self, uint8_t const *content, int contentLength);
@@ -2787,7 +2863,7 @@ static bool RECOIL_DecodeMsp(RECOIL *self, uint8_t const *content, int contentLe
 static bool RECOIL_DecodeAwbmPalette(RECOIL *self, uint8_t const *content, int contentLength, int paletteOffset, int colors);
 
 static bool RECOIL_DecodeAwbm(RECOIL *self, uint8_t const *content, int contentLength);
-static const int RECOIL_CGA_PALETTE[16] = { 0, 170, 43520, 43690, 11141120, 11141290, 11162880, 11184810, 5592405, 5592575, 5635925, 5636095, 16733525, 16733695, 16777045, 16777215 };
+static const int RECOIL_CGA_PALETTE[16] = { 0x0, 0xaa, 0xaa00, 0xaaaa, 0xaa0000, 0xaa00aa, 0xaa5500, 0xaaaaaa, 0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff };
 
 static bool RECOIL_DecodeEpa(RECOIL *self, uint8_t const *content, int contentLength);
 
@@ -3326,19 +3402,19 @@ static int VplStream_Decode(VplStream *self)
 		default:
 			if (colors >= 128)
 				return -1;
-			int r = Stream_ParseInt(&self->base, 16, 255);
+			int r = Stream_ParseInt(&self->base, 16, 0xff);
 			if (r < 0)
 				return -1;
 			VplStream_SkipWhitespace(self);
-			int g = Stream_ParseInt(&self->base, 16, 255);
+			int g = Stream_ParseInt(&self->base, 16, 0xff);
 			if (g < 0)
 				return -1;
 			VplStream_SkipWhitespace(self);
-			int b = Stream_ParseInt(&self->base, 16, 255);
+			int b = Stream_ParseInt(&self->base, 16, 0xff);
 			if (b < 0)
 				return -1;
 			VplStream_SkipWhitespace(self);
-			if (Stream_ParseInt(&self->base, 16, 15) < 0)
+			if (Stream_ParseInt(&self->base, 16, 0xf) < 0)
 				return -1;
 			self->palette[colors++] = r << 16 | g << 8 | b;
 			switch (VplStream_SkipWhitespace(self)) {
@@ -3371,7 +3447,7 @@ static void BitStream_Construct(BitStream *self)
 
 static int BitStream_ReadBit(BitStream *self)
 {
-	if ((self->bits & 127) == 0) {
+	if ((self->bits & 0x7f) == 0) {
 		if (self->base.contentOffset >= self->base.contentLength)
 			return -1;
 		self->bits = self->base.content[self->base.contentOffset++] << 1 | 1;
@@ -3399,19 +3475,19 @@ static int BitStream_ReadNl3Char(BitStream *self, bool skipSpace)
 	do
 		e = Stream_ReadByte(&self->base);
 	while (e == '\r' || e == '\n' || (skipSpace && e == ' '));
-	if (e != 239)
+	if (e != 0xef)
 		return e;
 	if (self->base.contentOffset + 1 >= self->base.contentLength)
 		return -1;
 	switch (self->base.content[self->base.contentOffset++]) {
-	case 189:
+	case 0xbd:
 		e = self->base.content[self->base.contentOffset++];
-		if (e >= 160 && e <= 191)
+		if (e >= 0xa0 && e <= 0xbf)
 			return e;
 		break;
-	case 190:
+	case 0xbe:
 		e = self->base.content[self->base.contentOffset++];
-		if (e >= 128 && e <= 159)
+		if (e >= 0x80 && e <= 0x9f)
 			return e + 64;
 		break;
 	default:
@@ -3453,7 +3529,7 @@ static void Mx1Stream_Construct(Mx1Stream *self)
 	self->base.base.vtbl = &vtbl;
 	int d = 0;
 	for (int e = 0; e < 256; e++) {
-		if ((e >= '!' && e <= '~' && e != '"' && e != '\'' && e != ',' && e != '@' && e != '\\' && e != '`') || (e >= 161 && e <= 200))
+		if ((e >= '!' && e <= '~' && e != '"' && e != '\'' && e != ',' && e != '@' && e != '\\' && e != '`') || (e >= 0xa1 && e <= 0xc8))
 			self->decodeTable[e] = (uint8_t) d++;
 		else
 			self->decodeTable[e] = 128;
@@ -3480,7 +3556,7 @@ static bool Mx1Stream_FindImage(Mx1Stream *self)
 
 static int Mx1Stream_ReadBit(Mx1Stream *self)
 {
-	if ((self->base.base.bits & 63) == 0) {
+	if ((self->base.base.bits & 0x3f) == 0) {
 		int e = BitStream_ReadNl3Char(&self->base.base, true);
 		if (e < 0)
 			return -1;
@@ -3505,11 +3581,11 @@ static int MppPaletteStream_Read(MppPaletteStream *self)
 	switch (self->base.base.content[4] & 3) {
 	case 0:
 		rgb = BitStream_ReadBits(&self->base, 9);
-		rgb = (rgb & 448) << 10 | (rgb & 56) << 5 | (rgb & 7);
-		return rgb << 5 | rgb << 2 | (rgb >> 1 & 197379);
+		rgb = (rgb & 0x1c0) << 10 | (rgb & 0x38) << 5 | (rgb & 7);
+		return rgb << 5 | rgb << 2 | (rgb >> 1 & 0x30303);
 	case 1:
 		rgb = BitStream_ReadBits(&self->base, 12);
-		rgb = (rgb & 1792) << 9 | (rgb & 2160) << 5 | (rgb & 135) << 1 | (rgb & 8) >> 3;
+		rgb = (rgb & 0x700) << 9 | (rgb & 0x870) << 5 | (rgb & 0x87) << 1 | (rgb & 8) >> 3;
 		return rgb << 4 | rgb;
 	case 3:
 		return RECOIL_GetSteInterlacedColor(BitStream_ReadBits(&self->base, 15));
@@ -3536,8 +3612,8 @@ static void ArtPalette_Construct(ArtPalette *self)
 static void ArtPalette_SetLinePalette(ArtPalette *self, RECOIL *recoil, int y)
 {
 	if (y == 0)
-		RECOIL_SetStPalette(recoil, self->base.base.base.content, 32768, 16, 0);
-	else if (self->base.base.base.contentOffset < 36864 && self->base.base.base.content[self->base.base.base.contentOffset] == 0 && self->base.base.base.content[self->base.base.base.contentOffset + 1] == y) {
+		RECOIL_SetStPalette(recoil, self->base.base.base.content, 0x8000, 16, 0);
+	else if (self->base.base.base.contentOffset < 0x9000 && self->base.base.base.content[self->base.base.base.contentOffset] == 0 && self->base.base.base.content[self->base.base.base.contentOffset + 1] == y) {
 		RECOIL_SetStPalette(recoil, self->base.base.base.content, self->base.base.base.contentOffset, 16, 1);
 		self->base.base.base.contentOffset += 32;
 	}
@@ -3591,7 +3667,7 @@ static void HblPalette_Construct(HblPalette *self)
 
 static bool HblPalette_HasPalette(const HblPalette *self, int row)
 {
-	return self->base.base.base.content[row << 1] != 255 || self->base.base.base.content[row << 1 | 1] != 255;
+	return self->base.base.base.content[row << 1] != 0xff || self->base.base.base.content[row << 1 | 1] != 0xff;
 }
 
 static bool HblPalette_Init(HblPalette *self)
@@ -3613,8 +3689,8 @@ static void HblPalette_SetLinePalette(HblPalette *self, RECOIL *recoil, int y)
 		int bitplanes = RECOIL_GetWidth(recoil) == 320 || y == 0 ? 4 : 2;
 		for (int c = 0; c < 1 << bitplanes; c++) {
 			int offset = self->base.base.base.contentOffset + c * 3;
-			int rgb = (self->base.base.base.content[offset] << 16 | self->base.base.base.content[offset + 1] << 8 | self->base.base.base.content[offset + 2]) & 460551;
-			RECOIL_SetStVdiColor(recoil, c, rgb << 5 | rgb << 2 | (rgb >> 1 & 197379), bitplanes);
+			int rgb = (self->base.base.base.content[offset] << 16 | self->base.base.base.content[offset + 1] << 8 | self->base.base.base.content[offset + 2]) & 0x70707;
+			RECOIL_SetStVdiColor(recoil, c, rgb << 5 | rgb << 2 | (rgb >> 1 & 0x30303), bitplanes);
 		}
 	}
 }
@@ -3674,16 +3750,16 @@ static int PchgPalette_ReadHuffman(PchgPalette *self)
 			offset -= 2;
 			if (offset < self->treeOffset)
 				return -1;
-			if ((self->base.base.base.content[offset] & 129) == 1)
+			if ((self->base.base.base.content[offset] & 0x81) == 1)
 				return self->base.base.base.content[offset + 1];
 			break;
 		case 1:
 			;
 			int hi = self->base.base.base.content[offset];
 			int lo = self->base.base.base.content[offset + 1];
-			if (hi < 128)
+			if (hi < 0x80)
 				return lo;
-			offset += (hi - 256) << 8 | lo;
+			offset += (hi - 0x100) << 8 | lo;
 			if (offset < self->treeOffset)
 				return -1;
 			break;
@@ -3885,7 +3961,7 @@ static bool BldStream_ReadCommand(BldStream *self)
 	if (b < 0)
 		return false;
 	self->base.repeatValue = b;
-	if (b == 0 || b == 255) {
+	if (b == 0 || b == 0xff) {
 		b = Stream_ReadByte(&self->base.base.base);
 		if (b < 0)
 			return false;
@@ -3984,7 +4060,7 @@ static bool C64KoalaStream_ReadCommand(C64KoalaStream *self)
 	int b = Stream_ReadByte(&self->base.base.base);
 	if (b < 0)
 		return false;
-	if (b == 254) {
+	if (b == 0xfe) {
 		self->base.repeatValue = Stream_ReadByte(&self->base.base.base);
 		self->base.repeatCount = Stream_ReadByte(&self->base.base.base);
 		return self->base.repeatCount >= 0;
@@ -4130,7 +4206,7 @@ static bool UifStream_StartSifFrame(UifStream *self, int contentOffset)
 {
 	if (contentOffset + 5 >= self->base.base.base.base.contentLength)
 		return false;
-	int packedLength = self->base.base.base.base.content[contentOffset] + (self->base.base.base.base.content[contentOffset + 1] << 8) - 37890;
+	int packedLength = self->base.base.base.base.content[contentOffset] + (self->base.base.base.base.content[contentOffset + 1] << 8) - 0x9402;
 	if (packedLength <= 0 || contentOffset + 2 + packedLength > self->base.base.base.base.contentLength)
 		return false;
 	self->base.base.base.base.contentOffset = contentOffset + 2 + packedLength;
@@ -4431,7 +4507,7 @@ static void PrintfoxStream_Construct(PrintfoxStream *self)
 static bool PrintfoxStream_ReadCommand(PrintfoxStream *self)
 {
 	int b = Stream_ReadByte(&self->base.base.base);
-	if (b == 155) {
+	if (b == 0x9b) {
 		self->base.repeatCount = Stream_ReadByte(&self->base.base.base);
 		if (self->base.base.base.content[0] != 'P')
 			self->base.repeatCount += Stream_ReadByte(&self->base.base.base) << 8;
@@ -4466,7 +4542,7 @@ static bool ArtMaster88Stream_ReadCommand(ArtMaster88Stream *self)
 		b = Stream_ReadByte(&self->base.base.base);
 		if (b < 0)
 			return false;
-		self->base.repeatCount = (b - 1) & 255;
+		self->base.repeatCount = (b - 1) & 0xff;
 		self->escape = -1;
 	}
 	else {
@@ -4597,13 +4673,13 @@ static void Bdp4Stream_Construct(Bdp4Stream *self)
 static bool Bdp4Stream_ReadCommand(Bdp4Stream *self)
 {
 	switch (Stream_ReadByte(&self->base.base.base)) {
-	case 255:
+	case 0xff:
 		self->base.repeatCount = Stream_ReadByte(&self->base.base.base);
 		if (self->base.repeatCount == 0)
 			self->base.repeatCount = 256;
 		self->base.repeatValue = Stream_ReadByte(&self->base.base.base);
 		return self->base.repeatValue >= 0;
-	case 254:
+	case 0xfe:
 		;
 		int lo = Stream_ReadByte(&self->base.base.base);
 		int hi = Stream_ReadByte(&self->base.base.base);
@@ -4669,11 +4745,11 @@ static bool XlpStream_ReadCommand(XlpStream *self)
 		rle = true;
 	}
 	self->base.repeatCount = b;
-	if (b >= 64) {
+	if (b >= 0x40) {
 		b = Stream_ReadByte(&self->base.base.base);
 		if (b < 0)
 			return false;
-		self->base.repeatCount = (self->base.repeatCount - 64) << 8 | b;
+		self->base.repeatCount = (self->base.repeatCount - 0x40) << 8 | b;
 	}
 	self->base.repeatValue = rle ? Stream_ReadByte(&self->base.base.base) : -1;
 	return true;
@@ -4782,7 +4858,7 @@ static bool VbmStream_ReadCommand(VbmStream *self)
 		return self->base.repeatCount > 0;
 	}
 	if (b == self->base.base.base.content[11]) {
-		self->base.repeatValue = 255;
+		self->base.repeatValue = 0xff;
 		self->base.repeatCount = Stream_ReadByte(&self->base.base.base);
 		return self->base.repeatCount > 0;
 	}
@@ -4792,7 +4868,7 @@ static bool VbmStream_ReadCommand(VbmStream *self)
 		return true;
 	}
 	if (b == self->base.base.base.content[13]) {
-		self->base.repeatValue = 255;
+		self->base.repeatValue = 0xff;
 		self->base.repeatCount = 2;
 		return true;
 	}
@@ -4863,7 +4939,7 @@ static bool XeKoalaStream_UnpackRaw(XeKoalaStream *self, int type, int unpackedL
 
 static bool XeKoalaStream_UnpackWrapped(XeKoalaStream *self, int unpackedLength)
 {
-	if (Stream_ReadByte(&self->base.base.base) != 255 || Stream_ReadByte(&self->base.base.base) != 128 || Stream_ReadByte(&self->base.base.base) != 201 || Stream_ReadByte(&self->base.base.base) != 199)
+	if (Stream_ReadByte(&self->base.base.base) != 0xff || Stream_ReadByte(&self->base.base.base) != 0x80 || Stream_ReadByte(&self->base.base.base) != 0xc9 || Stream_ReadByte(&self->base.base.base) != 0xc7)
 		return false;
 	int offset = Stream_ReadByte(&self->base.base.base);
 	offset |= Stream_ReadByte(&self->base.base.base) << 8;
@@ -4894,7 +4970,7 @@ static void ImgStream_Construct(ImgStream *self)
 
 static int ImgStream_GetLineRepeatCount(ImgStream *self)
 {
-	if (self->base.repeatCount == 0 && self->base.base.base.contentOffset < self->base.base.base.contentLength - 4 && self->base.base.base.content[self->base.base.base.contentOffset] == 0 && self->base.base.base.content[self->base.base.base.contentOffset + 1] == 0 && self->base.base.base.content[self->base.base.base.contentOffset + 2] == 255) {
+	if (self->base.repeatCount == 0 && self->base.base.base.contentOffset < self->base.base.base.contentLength - 4 && self->base.base.base.content[self->base.base.base.contentOffset] == 0 && self->base.base.base.content[self->base.base.base.contentOffset + 1] == 0 && self->base.base.base.content[self->base.base.base.contentOffset + 2] == 0xff) {
 		self->base.base.base.contentOffset += 4;
 		return self->base.base.base.content[self->base.base.base.contentOffset - 1];
 	}
@@ -4922,14 +4998,14 @@ static bool ImgStream_ReadCommand(ImgStream *self)
 			if (b < 0)
 				return false;
 			self->base.repeatCount = b + 1;
-			self->base.repeatValue = 256;
+			self->base.repeatValue = 0x100;
 			return true;
 		}
 		self->patternRepeatCount = b;
 		self->base.repeatCount = self->base.base.base.content[6] << 8 | self->base.base.base.content[7];
 		self->base.repeatValue = -1;
 		return true;
-	case 128:
+	case 0x80:
 		self->base.repeatCount = Stream_ReadByte(&self->base.base.base);
 		if (self->base.repeatCount < 0)
 			return false;
@@ -4938,8 +5014,8 @@ static bool ImgStream_ReadCommand(ImgStream *self)
 		self->base.repeatValue = -1;
 		return true;
 	default:
-		self->base.repeatCount = b & 127;
-		self->base.repeatValue = b >= 128 ? 255 : 0;
+		self->base.repeatCount = b & 0x7f;
+		self->base.repeatValue = b >= 0x80 ? 0xff : 0;
 		return true;
 	}
 }
@@ -4950,7 +5026,7 @@ static bool ImgStream_UnpackLine(ImgStream *self, uint8_t *unpacked, int unpacke
 		int b = RleStream_ReadRle(&self->base);
 		if (b < 0)
 			return false;
-		if (b != 256)
+		if (b != 0x100)
 			unpacked[x] = (uint8_t) b;
 		else if (y == 0)
 			unpacked[x] = 0;
@@ -5320,7 +5396,7 @@ static bool IcStream_ReadCount(IcStream *self)
 static bool IcStream_ReadCommand(IcStream *self)
 {
 	int b = Stream_ReadByte(&self->base.base.base);
-	int escape = self->base.base.base.content[66];
+	int escape = self->base.base.base.content[0x42];
 	if (b != escape) {
 		self->base.repeatCount = 1;
 		self->base.repeatValue = b;
@@ -5453,7 +5529,7 @@ static int DeepStream_ReadNibble(DeepStream *self)
 			return -1;
 		return self->currentByte >> 4;
 	}
-	int result = self->currentByte & 15;
+	int result = self->currentByte & 0xf;
 	self->currentByte = -1;
 	return result;
 }
@@ -5482,7 +5558,7 @@ static bool DeepStream_ReadDeltaLine(DeepStream *self, int width, int tvdcOffset
 					}
 				}
 				else
-					value = (value + delta) & 255;
+					value = (value + delta) & 0xff;
 			}
 			else
 				count--;
@@ -5508,8 +5584,8 @@ static int PackBytesStream_ReadUnpacked(PackBytesStream *self)
 		if (self->base.contentOffset >= self->base.contentLength)
 			return -1;
 		int b = self->base.content[self->base.contentOffset++];
-		self->count = (b & 63) + 1;
-		if (b >= 128)
+		self->count = (b & 0x3f) + 1;
+		if (b >= 0x80)
 			self->count <<= 2;
 		static const uint8_t PATTERNS[4] = { 0, 1, 4, 1 };
 		self->pattern = PATTERNS[b >> 6];
@@ -5521,7 +5597,7 @@ static int PackBytesStream_ReadUnpacked(PackBytesStream *self)
 
 static bool Lz4Stream_Copy(Lz4Stream *self, int count)
 {
-	if (self->unpackedOffset + count > self->unpackedLength || !Stream_ReadBytes(&self->base, self->unpacked, self->unpackedOffset, count))
+	if (count > self->unpackedLength - self->unpackedOffset || !Stream_ReadBytes(&self->base, self->unpacked, self->unpackedOffset, count))
 		return false;
 	self->unpackedOffset += count;
 	return true;
@@ -5596,35 +5672,35 @@ static bool MciStream_ReadCommand(MciStream *self)
 		return false;
 	int b = self->base.base.base.content[self->base.base.base.contentOffset--];
 	for (int e = 8; e >= 0; e--) {
-		if (b == self->base.base.base.content[129 + e]) {
-			switch (self->base.base.base.content[120 + e]) {
-			case 0:
+		if (b == self->base.base.base.content[0x81 + e]) {
+			switch (self->base.base.base.content[0x78 + e]) {
+			case 0x0:
 				self->base.repeatCount = 2;
-				self->base.repeatValue = self->base.base.base.content[133 + e];
+				self->base.repeatValue = self->base.base.base.content[0x85 + e];
 				return true;
-			case 7:
+			case 0x7:
 				if (self->base.base.base.contentOffset < 2)
 					return false;
 				self->base.repeatCount = 2 + self->base.base.base.content[self->base.base.base.contentOffset--];
-				self->base.repeatValue = self->base.base.base.content[79];
+				self->base.repeatValue = self->base.base.base.content[0x4f];
 				return true;
-			case 11:
+			case 0xb:
 				self->base.repeatCount = 3;
-				self->base.repeatValue = self->base.base.base.content[79];
+				self->base.repeatValue = self->base.base.base.content[0x4f];
 				return true;
-			case 17:
+			case 0x11:
 				if (self->base.base.base.contentOffset < 3)
 					return false;
 				self->base.repeatCount = 2 + self->base.base.base.content[self->base.base.base.contentOffset--];
 				self->base.repeatValue = self->base.base.base.content[self->base.base.base.contentOffset--];
 				return true;
-			case 23:
+			case 0x17:
 				if (self->base.base.base.contentOffset < 2)
 					return false;
 				self->base.repeatCount = 3;
 				self->base.repeatValue = self->base.base.base.content[self->base.base.base.contentOffset--];
 				return true;
-			case 25:
+			case 0x19:
 				if (self->base.base.base.contentOffset < 2)
 					return false;
 				b = self->base.base.base.content[self->base.base.base.contentOffset--];
@@ -5654,17 +5730,17 @@ static void Nl3Stream_Construct(Nl3Stream *self)
 static int Nl3Stream_ReadValue(Nl3Stream *self)
 {
 	int e = BitStream_ReadNl3Char(&self->base.base, false);
-	if (e < 32)
+	if (e < 0x20)
 		return -1;
-	if (e < 127)
-		return e - 32;
-	if (e < 160)
+	if (e < 0x7f)
+		return e - 0x20;
+	if (e < 0xa0)
 		return -1;
-	if (e < 224)
+	if (e < 0xe0)
 		return e - 65;
-	if (e == 253)
+	if (e == 0xfd)
 		return 159;
-	if (e == 254)
+	if (e == 0xfe)
 		return 160;
 	return -1;
 }
@@ -5674,7 +5750,7 @@ static bool Nl3Stream_ReadCommand(Nl3Stream *self)
 	int b = ((const RleStreamVtbl *) self->base.base.vtbl)->readValue(&self->base);
 	if (b < 0 || b > 127)
 		return false;
-	self->base.repeatValue = b & 63;
+	self->base.repeatValue = b & 0x3f;
 	if (b < 64)
 		self->base.repeatCount = 1;
 	else {
@@ -5720,7 +5796,7 @@ static bool SfdnStream_Unpack(SfdnStream *self, uint8_t *unpacked, int unpackedL
 		if (bit < 0)
 			return false;
 		code += bit;
-		current = (current - self->base.base.content[6 + code]) & 15;
+		current = (current - self->base.base.content[6 + code]) & 0xf;
 	}
 }
 
@@ -5870,13 +5946,13 @@ static int Ice21Stream_GetUnpackedLength(const Ice21Stream *self)
 static int Ice21Stream_ReadBit(Ice21Stream *self)
 {
 	int b = self->bits;
-	int next = b & 2147483647;
+	int next = b & 0x7fffffff;
 	if (next == 0) {
 		self->contentOffset -= 4;
 		if (self->contentOffset < self->contentStart)
 			return -1;
 		b = RECOIL_Get32BigEndian(self->content, self->contentOffset);
-		self->bits = (b & 2147483647) << 1 | 1;
+		self->bits = (b & 0x7fffffff) << 1 | 1;
 	}
 	else
 		self->bits = next << 1;
@@ -6039,7 +6115,7 @@ static bool SpxStream_UnpackV2(SpxStream *self, uint8_t *unpacked, int unpackedL
 			}
 			if (unpackedOffset == 0)
 				return true;
-			if (count == 65535)
+			if (count == 0xffff)
 				continue;
 			break;
 		default:
@@ -6260,6 +6336,8 @@ static bool PiStream_Unpack(PiStream *self, int width, int height, int depth)
 			lastPosition = position;
 			switch (position) {
 			case 0:
+				if (indexesLength == 1)
+					return false;
 				position = indexesOffset == 0 ? 0 : indexesOffset - 2;
 				position = self->indexes[position] == self->indexes[position + 1] ? 2 : 4;
 				break;
@@ -6270,6 +6348,8 @@ static bool PiStream_Unpack(PiStream *self, int width, int height, int depth)
 				position = width << 1;
 				break;
 			case 3:
+				if (width == 1)
+					return false;
 				position = width - 1;
 				break;
 			case 4:
@@ -6298,15 +6378,15 @@ static void A4rStream_Construct(A4rStream *self)
 
 static int A4rStream_ReadFlag(A4rStream *self)
 {
-	if ((self->innerFlags & 127) == 0) {
-		if ((self->outerFlags & 127) == 0) {
+	if ((self->innerFlags & 0x7f) == 0) {
+		if ((self->outerFlags & 0x7f) == 0) {
 			if (self->base.contentOffset >= self->base.contentLength)
 				return -1;
 			self->outerFlags = self->base.content[self->base.contentOffset++] << 1 | 1;
 		}
 		else
 			self->outerFlags <<= 1;
-		if ((self->outerFlags & 256) == 0)
+		if ((self->outerFlags & 0x100) == 0)
 			self->innerFlags = 1;
 		else {
 			if (self->base.contentOffset >= self->base.contentLength)
@@ -6359,7 +6439,7 @@ static bool A4rStream_UnpackA4r(A4rStream *self)
 				if (self->base.contentOffset >= self->base.contentLength - 2)
 					return false;
 				b = Stream_ReadByte(&self->base);
-				self->unpackedOffset = b + (Stream_ReadByte(&self->base) << 8) + 128 - 19984;
+				self->unpackedOffset = b + (Stream_ReadByte(&self->base) << 8) + 0x80 - 0x4e10;
 				if (!A4rStream_CopyByte(self))
 					return false;
 				break;
@@ -6377,7 +6457,7 @@ static bool A4rStream_UnpackA4r(A4rStream *self)
 				}
 				break;
 			default:
-				if (!A4rStream_CopyBlock(self, 128 - (b >> 1), 2 + (b & 1)))
+				if (!A4rStream_CopyBlock(self, 0x80 - (b >> 1), 2 + (b & 1)))
 					return false;
 				break;
 			}
@@ -6506,7 +6586,7 @@ static bool BlazingPaddlesBoundingBox_Calculate(BlazingPaddlesBoundingBox *self,
 	int y = 0;
 	while (contentOffset < contentLength) {
 		int control = content[contentOffset++];
-		if (control == 8)
+		if (control == 0x8)
 			return true;
 		int len = (control >> 4) + 1;
 		switch (control & 3) {
@@ -6576,7 +6656,7 @@ static int IcnParser_ParseHex(IcnParser *self)
 {
 	if (!IcnParser_ExpectAfterWhitespace(self, "0x"))
 		return -1;
-	return Stream_ParseInt(&self->base, 16, 65535);
+	return Stream_ParseInt(&self->base, 16, 0xffff);
 }
 
 static int IcnParser_ParseDefine(IcnParser *self, const char *s)
@@ -6590,33 +6670,33 @@ static int PInterpreter_ReadNumber(PInterpreter *self)
 {
 	for (;;) {
 		switch (Stream_ReadByte(&self->base)) {
-		case 21:
-		case 22:
-		case 27:
-		case 28:
-		case 29:
-		case 30:
-		case 31:
-		case 32:
-		case 33:
-		case 34:
-		case 35:
-		case 36:
-		case 37:
-		case 42:
+		case 0x15:
+		case 0x16:
+		case 0x1b:
+		case 0x1c:
+		case 0x1d:
+		case 0x1e:
+		case 0x1f:
+		case 0x20:
+		case 0x21:
+		case 0x22:
+		case 0x23:
+		case 0x24:
+		case 0x25:
+		case 0x2a:
 			break;
-		case 126:
+		case 0x7e:
 			if (self->base.contentOffset > self->base.contentLength - 5)
 				return -1;
 			int exp = Stream_ReadByte(&self->base);
 			int m0 = Stream_ReadByte(&self->base);
 			int m1 = Stream_ReadByte(&self->base);
 			self->base.contentOffset += 2;
-			if (exp > 144 || m0 >= 128)
+			if (exp > 0x90 || m0 >= 0x80)
 				return -1;
-			if (exp <= 128)
+			if (exp <= 0x80)
 				return 0;
-			return ((m0 | 128) << 8 | m1) >> (144 - exp);
+			return ((m0 | 0x80) << 8 | m1) >> (0x90 - exp);
 		default:
 			return -1;
 		}
@@ -6629,16 +6709,16 @@ static int PInterpreter_PrintString(PInterpreter *self, int offset)
 		if (offset >= self->base.contentLength)
 			return -1;
 		int c = self->base.content[offset++];
-		if (c == 11)
+		if (c == 0xb)
 			break;
 		if (self->screenOffset >= 768)
 			return -1;
-		if (c == 192)
-			c = 11;
-		else if ((c & 127) >= 64)
+		if (c == 0xc0)
+			c = 0xb;
+		else if ((c & 0x7f) >= 0x40)
 			return -1;
 		self->screen[self->screenOffset++] = (uint8_t) c;
-		self->newLineWorks = (self->screenOffset & 31) != 0;
+		self->newLineWorks = (self->screenOffset & 0x1f) != 0;
 	}
 	return offset;
 }
@@ -6647,15 +6727,15 @@ static bool PInterpreter_Print(PInterpreter *self)
 {
 	for (;;) {
 		switch (Stream_ReadByte(&self->base)) {
-		case 11:
+		case 0xb:
 			self->base.contentOffset = PInterpreter_PrintString(self, self->base.contentOffset);
 			if (self->base.contentOffset < 0)
 				return false;
 			break;
-		case 193:
+		case 0xc1:
 			;
 			int row = PInterpreter_ReadNumber(self);
-			if (row < 0 || row > 21 || Stream_ReadByte(&self->base) != 26)
+			if (row < 0 || row > 21 || Stream_ReadByte(&self->base) != 0x1a)
 				return false;
 			int column = PInterpreter_ReadNumber(self);
 			if (column < 0 || column > 31)
@@ -6663,14 +6743,14 @@ static bool PInterpreter_Print(PInterpreter *self)
 			self->screenOffset = row << 5 | column;
 			self->newLineWorks = true;
 			break;
-		case 0:
-		case 25:
+		case 0x0:
+		case 0x19:
 			break;
-		case 118:
+		case 0x76:
 			self->base.contentOffset--;
-			if (self->base.content[self->base.contentOffset - 1] != 25) {
+			if (self->base.content[self->base.contentOffset - 1] != 0x19) {
 				if (self->newLineWorks)
-					self->screenOffset = (self->screenOffset & ~31) + 32;
+					self->screenOffset = (self->screenOffset & ~0x1f) + 32;
 				self->newLineWorks = true;
 			}
 			return true;
@@ -6682,30 +6762,30 @@ static bool PInterpreter_Print(PInterpreter *self)
 
 static bool PInterpreter_DPeek(PInterpreter *self, int expectedX, int expectedAddress)
 {
-	return Stream_ReadByte(&self->base) == 20 && PInterpreter_ReadNumber(self) == expectedX && Stream_ReadByte(&self->base) == 21 && Stream_ReadByte(&self->base) == 211 && PInterpreter_ReadNumber(self) == expectedAddress && Stream_ReadByte(&self->base) == 21 && PInterpreter_ReadNumber(self) == 256 && Stream_ReadByte(&self->base) == 23 && Stream_ReadByte(&self->base) == 211 && PInterpreter_ReadNumber(self) == expectedAddress + 1;
+	return Stream_ReadByte(&self->base) == 0x14 && PInterpreter_ReadNumber(self) == expectedX && Stream_ReadByte(&self->base) == 0x15 && Stream_ReadByte(&self->base) == 0xd3 && PInterpreter_ReadNumber(self) == expectedAddress && Stream_ReadByte(&self->base) == 0x15 && PInterpreter_ReadNumber(self) == 256 && Stream_ReadByte(&self->base) == 0x17 && Stream_ReadByte(&self->base) == 0xd3 && PInterpreter_ReadNumber(self) == expectedAddress + 1;
 }
 
 static bool PInterpreter_Let(PInterpreter *self)
 {
 	switch (Stream_ReadByte(&self->base)) {
-	case 38:
-		if (Stream_ReadByte(&self->base) != 13 || Stream_ReadByte(&self->base) != 20 || Stream_ReadByte(&self->base) != 11)
+	case 0x26:
+		if (Stream_ReadByte(&self->base) != 0xd || Stream_ReadByte(&self->base) != 0x14 || Stream_ReadByte(&self->base) != 0xb)
 			return false;
 		self->bottomOffset = self->base.contentOffset;
 		for (;;) {
 			switch (Stream_ReadByte(&self->base)) {
 			case -1:
 				return false;
-			case 11:
+			case 0xb:
 				return true;
 			default:
 				break;
 			}
 		}
-	case 56:
+	case 0x38:
 		self->bottomCode |= 1;
 		return PInterpreter_DPeek(self, 3, 16400);
-	case 41:
+	case 0x29:
 		self->bottomCode |= 2;
 		return PInterpreter_DPeek(self, 727, 16396);
 	default:
@@ -6715,24 +6795,24 @@ static bool PInterpreter_Let(PInterpreter *self)
 
 static bool PInterpreter_DoIf(PInterpreter *self)
 {
-	return Stream_ReadByte(&self->base) == 198 && Stream_ReadByte(&self->base) == 38 && Stream_ReadByte(&self->base) == 13 && Stream_ReadByte(&self->base) == 221 && PInterpreter_ReadNumber(self) == 64 && Stream_ReadByte(&self->base) == 222 && Stream_ReadByte(&self->base) == 227;
+	return Stream_ReadByte(&self->base) == 0xc6 && Stream_ReadByte(&self->base) == 0x26 && Stream_ReadByte(&self->base) == 0xd && Stream_ReadByte(&self->base) == 0xdd && PInterpreter_ReadNumber(self) == 64 && Stream_ReadByte(&self->base) == 0xde && Stream_ReadByte(&self->base) == 0xe3;
 }
 
 static bool PInterpreter_DoFor(PInterpreter *self)
 {
 	self->bottomCode |= 4;
-	return Stream_ReadByte(&self->base) == 43 && Stream_ReadByte(&self->base) == 20 && PInterpreter_ReadNumber(self) == 0 && Stream_ReadByte(&self->base) == 223 && PInterpreter_ReadNumber(self) == 63;
+	return Stream_ReadByte(&self->base) == 0x2b && Stream_ReadByte(&self->base) == 0x14 && PInterpreter_ReadNumber(self) == 0 && Stream_ReadByte(&self->base) == 0xdf && PInterpreter_ReadNumber(self) == 63;
 }
 
 static bool PInterpreter_Poke(PInterpreter *self)
 {
 	self->bottomCode |= 8;
-	return Stream_ReadByte(&self->base) == 41 && Stream_ReadByte(&self->base) == 21 && Stream_ReadByte(&self->base) == 43 && Stream_ReadByte(&self->base) == 21 && Stream_ReadByte(&self->base) == 16 && Stream_ReadByte(&self->base) == 43 && Stream_ReadByte(&self->base) == 18 && PInterpreter_ReadNumber(self) == 31 && Stream_ReadByte(&self->base) == 17 && Stream_ReadByte(&self->base) == 26 && Stream_ReadByte(&self->base) == 211 && Stream_ReadByte(&self->base) == 16 && Stream_ReadByte(&self->base) == 56 && Stream_ReadByte(&self->base) == 21 && Stream_ReadByte(&self->base) == 43 && Stream_ReadByte(&self->base) == 17;
+	return Stream_ReadByte(&self->base) == 0x29 && Stream_ReadByte(&self->base) == 0x15 && Stream_ReadByte(&self->base) == 0x2b && Stream_ReadByte(&self->base) == 0x15 && Stream_ReadByte(&self->base) == 0x10 && Stream_ReadByte(&self->base) == 0x2b && Stream_ReadByte(&self->base) == 0x12 && PInterpreter_ReadNumber(self) == 31 && Stream_ReadByte(&self->base) == 0x11 && Stream_ReadByte(&self->base) == 0x1a && Stream_ReadByte(&self->base) == 0xd3 && Stream_ReadByte(&self->base) == 0x10 && Stream_ReadByte(&self->base) == 0x38 && Stream_ReadByte(&self->base) == 0x15 && Stream_ReadByte(&self->base) == 0x2b && Stream_ReadByte(&self->base) == 0x11;
 }
 
 static bool PInterpreter_Next(PInterpreter *self)
 {
-	if (Stream_ReadByte(&self->base) == 43 && self->bottomOffset > 0 && self->bottomCode == 15) {
+	if (Stream_ReadByte(&self->base) == 0x2b && self->bottomOffset > 0 && self->bottomCode == 15) {
 		self->screenOffset = 704;
 		return PInterpreter_PrintString(self, self->bottomOffset) >= 0;
 	}
@@ -6741,7 +6821,7 @@ static bool PInterpreter_Next(PInterpreter *self)
 
 static bool PInterpreter_Run(PInterpreter *self)
 {
-	self->base.contentOffset = 116;
+	self->base.contentOffset = 0x74;
 	memset(self->screen, 0, sizeof(self->screen));
 	self->screenOffset = 0;
 	self->newLineWorks = true;
@@ -6750,47 +6830,47 @@ static bool PInterpreter_Run(PInterpreter *self)
 	for (;;) {
 		if (self->base.contentOffset > self->base.contentLength - 8)
 			return false;
-		if (Stream_ReadByte(&self->base) == 118)
+		if (Stream_ReadByte(&self->base) == 0x76)
 			return true;
 		self->base.contentOffset += 3;
 		switch (Stream_ReadByte(&self->base)) {
-		case 228:
-		case 229:
-		case 251:
-		case 253:
+		case 0xe4:
+		case 0xe5:
+		case 0xfb:
+		case 0xfd:
 			break;
-		case 227:
-		case 236:
-		case 242:
+		case 0xe3:
+		case 0xec:
+		case 0xf2:
 			return true;
-		case 245:
+		case 0xf5:
 			if (!PInterpreter_Print(self))
 				return false;
 			break;
-		case 241:
+		case 0xf1:
 			if (!PInterpreter_Let(self))
 				return false;
 			break;
-		case 250:
+		case 0xfa:
 			if (!PInterpreter_DoIf(self))
 				return false;
 			break;
-		case 235:
+		case 0xeb:
 			if (!PInterpreter_DoFor(self))
 				return false;
 			break;
-		case 244:
+		case 0xf4:
 			if (!PInterpreter_Poke(self))
 				return false;
 			break;
-		case 243:
+		case 0xf3:
 			if (!PInterpreter_Next(self))
 				return false;
 			break;
 		default:
 			return false;
 		}
-		if (Stream_ReadByte(&self->base) != 118)
+		if (Stream_ReadByte(&self->base) != 0x76)
 			return false;
 	}
 }
@@ -6812,48 +6892,48 @@ static void GtiaRenderer_SetSpriteSizes(uint8_t *sizes, int value)
 static void GtiaRenderer_Poke(GtiaRenderer *self, int addr, int value)
 {
 	switch (addr) {
-	case 0:
-	case 1:
-	case 2:
-	case 3:
+	case 0x0:
+	case 0x1:
+	case 0x2:
+	case 0x3:
 		self->playerHpos[addr] = (uint8_t) value;
 		break;
-	case 4:
-	case 5:
-	case 6:
-	case 7:
+	case 0x4:
+	case 0x5:
+	case 0x6:
+	case 0x7:
 		self->missileHpos[addr - 4] = (uint8_t) value;
 		break;
-	case 8:
-	case 9:
-	case 10:
-	case 11:
+	case 0x8:
+	case 0x9:
+	case 0xa:
+	case 0xb:
 		GtiaRenderer_SetPlayerSize(self, addr - 8, value);
 		break;
-	case 12:
+	case 0xc:
 		GtiaRenderer_SetSpriteSizes(self->missileSize, value);
 		break;
-	case 13:
-	case 14:
-	case 15:
-	case 16:
-		self->playerGraphics[addr - 13] = (uint8_t) value;
+	case 0xd:
+	case 0xe:
+	case 0xf:
+	case 0x10:
+		self->playerGraphics[addr - 0xd] = (uint8_t) value;
 		break;
-	case 17:
+	case 0x11:
 		self->missileGraphics = value;
 		break;
-	case 18:
-	case 19:
-	case 20:
-	case 21:
-	case 22:
-	case 23:
-	case 24:
-	case 25:
-	case 26:
-		self->colors[addr - 18] = (uint8_t) (value & 254);
+	case 0x12:
+	case 0x13:
+	case 0x14:
+	case 0x15:
+	case 0x16:
+	case 0x17:
+	case 0x18:
+	case 0x19:
+	case 0x1a:
+		self->colors[addr - 0x12] = (uint8_t) (value & 0xfe);
 		break;
-	case 27:
+	case 0x1b:
 		self->prior = value;
 		break;
 	default:
@@ -6870,7 +6950,7 @@ static void GtiaRenderer_ProcessPlayerDma(GtiaRenderer *self, uint8_t const *con
 static void GtiaRenderer_ProcessSpriteDma(GtiaRenderer *self, uint8_t const *content, int missileOffset)
 {
 	self->missileGraphics = content[missileOffset];
-	GtiaRenderer_ProcessPlayerDma(self, content, missileOffset + 256);
+	GtiaRenderer_ProcessPlayerDma(self, content, missileOffset + 0x100);
 }
 
 static int GtiaRenderer_GetPmg(GtiaRenderer *self, int hpos, int objects)
@@ -6885,10 +6965,10 @@ static int GtiaRenderer_GetPmg(GtiaRenderer *self, int hpos, int objects)
 			self->missileSizeCounter[i] = self->missileSize[i];
 		}
 	}
-	if ((self->prior & 16) != 0 && (self->missileShiftRegister & 170) != 0)
-		objects |= 128;
+	if ((self->prior & 0x10) != 0 && (self->missileShiftRegister & 0xaa) != 0)
+		objects |= 0x80;
 	for (int i = 0; i < 4; i++) {
-		if ((self->playerShiftRegister[i] & 128) != 0 || ((self->prior & 16) == 0 && (self->missileShiftRegister & 2 << (i << 1)) != 0))
+		if ((self->playerShiftRegister[i] & 0x80) != 0 || ((self->prior & 0x10) == 0 && (self->missileShiftRegister & 2 << (i << 1)) != 0))
 			objects |= 1 << i;
 		if (--self->playerSizeCounter[i] == 0) {
 			self->playerShiftRegister[i] = (uint8_t) (self->playerShiftRegister[i] << 1);
@@ -6910,10 +6990,10 @@ static int GtiaRenderer_GetColor(const GtiaRenderer *self, int objects)
 	int prior = self->prior;
 	int color = 0;
 	if ((objects & 3) != 0) {
-		if (((objects & 48) == 0 || (prior & 12) == 0) && ((objects & 192) == 0 || (prior & 4) == 0)) {
-			if ((objects & 1) != 0) {
+		if (((objects & 48) == 0 || (prior & 0xc) == 0) && ((objects & 192) == 0 || (prior & 4) == 0)) {
+			if ((objects & 0x1) != 0) {
 				color = self->colors[0];
-				if ((objects & 2) != 0 && (prior & 32) != 0)
+				if ((objects & 0x2) != 0 && (prior & 0x20) != 0)
 					color |= self->colors[1];
 			}
 			else
@@ -6922,9 +7002,9 @@ static int GtiaRenderer_GetColor(const GtiaRenderer *self, int objects)
 	}
 	else if ((objects & 12) != 0) {
 		if (((objects & 192) == 0 || (prior & 6) == 0) && ((objects & 48) == 0 || (prior & 1) != 0)) {
-			if ((objects & 4) != 0) {
+			if ((objects & 0x4) != 0) {
 				color = self->colors[2];
-				if ((objects & 8) != 0 && (prior & 32) != 0)
+				if ((objects & 0x8) != 0 && (prior & 0x20) != 0)
 					color |= self->colors[3];
 			}
 			else
@@ -6932,10 +7012,10 @@ static int GtiaRenderer_GetColor(const GtiaRenderer *self, int objects)
 		}
 	}
 	if ((objects & 192) != 0 && ((objects & 12) == 0 || (prior & 9) == 0) && ((objects & 3) == 0 || (prior & 4) != 0)) {
-		return color | self->colors[(objects & 128) != 0 ? 7 : 6];
+		return color | self->colors[(objects & 0x80) != 0 ? 7 : 6];
 	}
 	if ((objects & 48) != 0 && ((objects & 12) == 0 || (prior & 1) == 0) && ((objects & 3) == 0 || (prior & 3) == 0)) {
-		return color | self->colors[(objects & 16) != 0 ? 4 : 5];
+		return color | self->colors[(objects & 0x10) != 0 ? 4 : 5];
 	}
 	return color;
 }
@@ -6950,7 +7030,7 @@ static void GtiaRenderer_StartLine(GtiaRenderer *self, int startHpos)
 
 static int GtiaRenderer_GetHiresColor(const GtiaRenderer *self, int c)
 {
-	return (c & 240) + (self->colors[5] & 14);
+	return (c & 0xf0) + (self->colors[5] & 0xe);
 }
 
 static int GtiaRenderer_DrawSpan(GtiaRenderer *self, int y, int hpos, int untilHpos, AnticMode anticMode, uint8_t *frame, int width, int yOffset)
@@ -6962,25 +7042,25 @@ static int GtiaRenderer_DrawSpan(GtiaRenderer *self, int y, int hpos, int untilH
 		int playfield = 0;
 		if (gtiaMode == 2) {
 			x--;
-			objects = 1;
+			objects = 0x1;
 		}
 		if (anticMode != AnticMode_BLANK) {
 			int column = (x >> 2) + (self->playfieldColumns >> 1) - 32;
 			if (column >= 0 && column < self->playfieldColumns) {
 				playfield = self->vtbl->getPlayfieldByte(self, y, column);
-				bool inverseChar = playfield >= 256;
+				bool inverseChar = playfield >= 0x100;
 				if (inverseChar && anticMode == AnticMode_HI_RES)
-					playfield = 511 - playfield;
+					playfield = 0x1ff - playfield;
 				if (gtiaMode == 0) {
 					playfield = playfield >> ((~x & 3) << 1) & 3;
-					objects = anticMode == AnticMode_HI_RES ? 64 : anticMode == AnticMode_FIVE_COLOR && playfield == 3 && inverseChar ? 128 : 8 << playfield & 112;
+					objects = anticMode == AnticMode_HI_RES ? 0x40 : anticMode == AnticMode_FIVE_COLOR && playfield == 3 && inverseChar ? 0x80 : 8 << playfield & 0x70;
 				}
 				else {
 					if ((x & 2) == 0)
 						playfield >>= 4;
-					playfield &= 15;
+					playfield &= 0xf;
 					if (gtiaMode == 2) {
-						static const uint8_t GTIA10_OBJECTS[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 16, 32, 64, 128 };
+						static const uint8_t GTIA10_OBJECTS[16] = { 0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0, 0, 0, 0, 0x10, 0x20, 0x40, 0x80 };
 						objects = GTIA10_OBJECTS[playfield];
 					}
 				}
@@ -7001,11 +7081,11 @@ static int GtiaRenderer_DrawSpan(GtiaRenderer *self, int y, int hpos, int untilH
 		default:
 			if ((objects & 15) != 0)
 				break;
-			assert(objects == 0 || objects == 128);
+			assert(objects == 0 || objects == 0x80);
 			if (gtiaMode == 1)
 				c |= playfield;
 			else if (playfield == 0)
-				c &= 240;
+				c &= 0xf0;
 			else
 				c |= playfield << 4;
 			break;
@@ -7019,7 +7099,7 @@ static void GtiaRenderer_SetG2fColors(GtiaRenderer *self, int contentOffset, int
 {
 	static const uint8_t NORMAL_REGISTERS[9] = { 8, 4, 5, 6, 7, 0, 1, 2, 3 };
 	for (int i = 0; i < count; i++)
-		self->colors[(gtiaMode & 192) == 128 ? i : NORMAL_REGISTERS[i]] = (uint8_t) (self->content[contentOffset + i * contentStride] & 254);
+		self->colors[(gtiaMode & 0xc0) == 0x80 ? i : NORMAL_REGISTERS[i]] = (uint8_t) (self->content[contentOffset + i * contentStride] & 0xfe);
 }
 
 static int GtiaRenderer_AdvanceCpuCycles(const GtiaRenderer *self, int hpos, int cpuCycles, bool nonBlank)
@@ -7045,7 +7125,7 @@ static void HcmRenderer_Construct(HcmRenderer *self)
 
 static int HcmRenderer_GetPlayfieldByte(HcmRenderer *self, int y, int column)
 {
-	return self->base.content[2064 + (y << 5) + column];
+	return self->base.content[0x810 + (y << 5) + column];
 }
 
 static void GedRenderer_Construct(GedRenderer *self)
@@ -7059,7 +7139,7 @@ static void GedRenderer_Construct(GedRenderer *self)
 
 static int GedRenderer_GetPlayfieldByte(GedRenderer *self, int y, int column)
 {
-	return self->base.content[3302 + y * 40 + column];
+	return self->base.content[0xce6 + y * 40 + column];
 }
 
 static void PgrRenderer_Construct(PgrRenderer *self)
@@ -7089,7 +7169,7 @@ static int MchRenderer_GetPlayfieldByte(MchRenderer *self, int y, int column)
 {
 	int offset = ((y >> 3) * self->base.playfieldColumns + column) * 9;
 	int shift = self->dliPlus && (y & 4) != 0 ? 2 : 1;
-	return (self->base.content[offset] << shift & 256) | self->base.content[offset + 1 + (y & 7)];
+	return (self->base.content[offset] << shift & 0x100) | self->base.content[offset + 1 + (y & 7)];
 }
 
 static void G2fRenderer_Construct(G2fRenderer *self)
@@ -7103,7 +7183,7 @@ static void G2fRenderer_Construct(G2fRenderer *self)
 
 static int G2fRenderer_GetHiresColor(const G2fRenderer *self, int c)
 {
-	return self->vbxeOffset >= 0 ? self->base.colors[5] : (c & 240) + (self->base.colors[5] & 14);
+	return self->vbxeOffset >= 0 ? self->base.colors[5] : (c & 0xf0) + (self->base.colors[5] & 0xe);
 }
 
 static int G2fRenderer_GetPlayfieldByte(G2fRenderer *self, int y, int column)
@@ -7117,14 +7197,14 @@ static int G2fRenderer_GetPlayfieldByte(G2fRenderer *self, int y, int column)
 	int charOffset = (y >> 3) * self->base.playfieldColumns + column;
 	int ch = self->base.content[3 + charOffset];
 	int inverse = self->inverse2Offset >= 0 && (y & 4) != 0 ? self->base.content[self->inverse2Offset + charOffset] : ch;
-	return (inverse & 128) << 1 | self->base.content[self->fontOffset + ((ch & 127) << 3) + (y & 7)];
+	return (inverse & 0x80) << 1 | self->base.content[self->fontOffset + ((ch & 0x7f) << 3) + (y & 7)];
 }
 
 static bool G2fRenderer_SetSprite(uint8_t *hpos, uint8_t *sizes, int i, uint8_t const *content, int spriteOffset)
 {
 	spriteOffset += i << 10;
 	int value = content[spriteOffset + 1];
-	if (value >= 128) {
+	if (value >= 0x80) {
 		hpos[i] = 0;
 		return true;
 	}
@@ -7141,7 +7221,7 @@ static bool G2fRenderer_SetSprite(uint8_t *hpos, uint8_t *sizes, int i, uint8_t 
 		return false;
 	}
 	sizes[i] = (uint8_t) value;
-	hpos[i] = (uint8_t) (32 + content[spriteOffset]);
+	hpos[i] = (uint8_t) (0x20 + content[spriteOffset]);
 	return true;
 }
 
@@ -7201,7 +7281,7 @@ static int RastaStream_ReadCpuRegister(RastaStream *self)
 
 static int RastaStream_ParseHexByte(RastaStream *self)
 {
-	return Stream_ParseInt(&self->base, 16, 255);
+	return Stream_ParseInt(&self->base, 16, 0xff);
 }
 
 static int RastaStream_ReadDigit(RastaStream *self, int offset, int maxValue)
@@ -7218,16 +7298,16 @@ static int RastaStream_ReadGtiaRegister(RastaStream *self)
 			return -1;
 		switch (Stream_ReadByte(&self->base)) {
 		case 'B':
-			return Stream_ReadByte(&self->base) == 'A' && Stream_ReadByte(&self->base) == 'K' ? 26 : -1;
+			return Stream_ReadByte(&self->base) == 'A' && Stream_ReadByte(&self->base) == 'K' ? 0x1a : -1;
 		case 'O':
-			return Stream_ReadByte(&self->base) == 'R' ? RastaStream_ReadDigit(self, 22, 2) : -1;
+			return Stream_ReadByte(&self->base) == 'R' ? RastaStream_ReadDigit(self, 0x16, 2) : -1;
 		case 'P':
-			return Stream_ReadByte(&self->base) == 'M' ? RastaStream_ReadDigit(self, 18, 3) : -1;
+			return Stream_ReadByte(&self->base) == 'M' ? RastaStream_ReadDigit(self, 0x12, 3) : -1;
 		default:
 			return -1;
 		}
 	case 'H':
-		return Stream_Expect(&self->base, "POSP") ? RastaStream_ReadDigit(self, 0, 3) : -1;
+		return Stream_Expect(&self->base, "POSP") ? RastaStream_ReadDigit(self, 0x0, 3) : -1;
 	default:
 		return -1;
 	}
@@ -7237,7 +7317,7 @@ static bool RastaStream_IsLetter(int b)
 {
 	if (b == '_')
 		return true;
-	b &= ~32;
+	b &= ~0x20;
 	return b >= 'A' && b <= 'Z';
 }
 
@@ -7373,26 +7453,26 @@ static bool RastaStream_ReadRp(RastaStream *self, uint8_t const *bitmap, int hei
 	if (!RastaStream_SkipUntilMnemonic(self) || !RastaStream_ExpectCmpZp(self))
 		return false;
 	memset(self->gtia.base.missileHpos, 0, sizeof(self->gtia.base.missileHpos));
-	GtiaRenderer_SetSpriteSizes(self->gtia.base.playerSize, 255);
+	GtiaRenderer_SetSpriteSizes(self->gtia.base.playerSize, 0xff);
 	GtiaRenderer_SetSpriteSizes(self->gtia.base.missileSize, 0);
 	self->gtia.base.missileGraphics = 0;
-	self->gtia.base.prior = 20;
+	self->gtia.base.prior = 0x14;
 	self->gtia.base.content = bitmap;
 	self->gtia.base.playfieldColumns = 40;
 	for (int y = 0; y < height; y++) {
 		GtiaRenderer_ProcessPlayerDma(&self->gtia.base, self->players, 8 + y);
-		GtiaRenderer_StartLine(&self->gtia.base, 48);
+		GtiaRenderer_StartLine(&self->gtia.base, 0x30);
 		for (int hpos = 7;;) {
 			int cpuCycles = RastaStream_ExecuteUntilPoke(self);
 			if (cpuCycles > 0) {
 				int untilHpos = GtiaRenderer_AdvanceCpuCycles(&self->gtia.base, hpos, cpuCycles, true);
-				GtiaRenderer_DrawSpan(&self->gtia.base, y, hpos >= 48 ? hpos : 48, untilHpos < 208 ? untilHpos : 208, AnticMode_FOUR_COLOR, frame, 320, 0);
+				GtiaRenderer_DrawSpan(&self->gtia.base, y, hpos >= 0x30 ? hpos : 0x30, untilHpos < 0xd0 ? untilHpos : 0xd0, AnticMode_FOUR_COLOR, frame, 320, 0);
 				hpos = untilHpos;
 				RastaStream_Poke(self);
 				continue;
 			}
 			if (cpuCycles == 0 && RastaStream_ExpectCmpZp(self)) {
-				GtiaRenderer_DrawSpan(&self->gtia.base, y, hpos >= 48 ? hpos : 48, 208, AnticMode_FOUR_COLOR, frame, 320, 0);
+				GtiaRenderer_DrawSpan(&self->gtia.base, y, hpos >= 0x30 ? hpos : 0x30, 0xd0, AnticMode_FOUR_COLOR, frame, 320, 0);
 				break;
 			}
 			return false;
@@ -7406,7 +7486,7 @@ static int InflateStream_ReadBit(InflateStream *self)
 	if (self->bits <= 1) {
 		if (self->base.contentOffset >= self->base.contentLength)
 			return -1;
-		self->bits = self->base.content[self->base.contentOffset++] | 256;
+		self->bits = self->base.content[self->base.contentOffset++] | 0x100;
 	}
 	int result = self->bits & 1;
 	self->bits >>= 1;
@@ -7455,7 +7535,7 @@ static int InflateStream_FetchCode(InflateStream *self, int tree)
 		if (code < 0)
 			return self->codeToSymbol[self->nBitCodeOffset[tree] + code];
 	}
-	while ((tree & 15) != 15);
+	while ((tree & 0xf) != 0xf);
 	return -1;
 }
 
@@ -7471,7 +7551,7 @@ static int InflateStream_Inflate(InflateStream *self, uint8_t *unpacked, int unp
 		case 0:
 			self->bits = 0;
 			count = InflateStream_ReadBits(self, 16);
-			if (InflateStream_ReadBits(self, 16) != (count ^ 65535))
+			if (InflateStream_ReadBits(self, 16) != (count ^ 0xffff))
 				return -1;
 			if (count > unpackedLength - unpackedOffset)
 				count = unpackedLength - unpackedOffset;
@@ -7626,10 +7706,10 @@ static int InflateStream_Inflate(InflateStream *self, uint8_t *unpacked, int unp
 static int InflateStream_Uncompress(InflateStream *self, uint8_t *unpacked, int unpackedLength)
 {
 	int b0 = Stream_ReadByte(&self->base);
-	if ((b0 & 143) != 8)
+	if ((b0 & 0x8f) != 8)
 		return -1;
 	int b1 = Stream_ReadByte(&self->base);
-	if ((b1 & 32) != 0 || (b0 << 8 | b1) % 31 != 0)
+	if ((b1 & 0x20) != 0 || (b0 << 8 | b1) % 31 != 0)
 		return -1;
 	return InflateStream_Inflate(self, unpacked, unpackedLength);
 }
@@ -7674,22 +7754,22 @@ void RECOIL_Delete(RECOIL *self)
 void RECOIL_SetNtsc(RECOIL *self, bool ntsc)
 {
 	self->ntsc = ntsc;
-	self->c64Palette[0] = 0;
-	self->c64Palette[1] = 16777215;
-	self->c64Palette[2] = 6829867;
-	self->c64Palette[3] = 7382194;
-	self->c64Palette[4] = 7290246;
-	self->c64Palette[5] = 5803331;
-	self->c64Palette[6] = 3483769;
-	self->c64Palette[7] = 12109679;
-	self->c64Palette[8] = 7294757;
-	self->c64Palette[9] = 4405504;
-	self->c64Palette[10] = 10119001;
-	self->c64Palette[11] = 4473924;
-	self->c64Palette[12] = 7105644;
-	self->c64Palette[13] = 10146436;
-	self->c64Palette[14] = 7102133;
-	self->c64Palette[15] = 9803157;
+	self->c64Palette[0] = 0x0;
+	self->c64Palette[1] = 0xffffff;
+	self->c64Palette[2] = 0x68372b;
+	self->c64Palette[3] = 0x70a4b2;
+	self->c64Palette[4] = 0x6f3d86;
+	self->c64Palette[5] = 0x588d43;
+	self->c64Palette[6] = 0x352879;
+	self->c64Palette[7] = 0xb8c76f;
+	self->c64Palette[8] = 0x6f4f25;
+	self->c64Palette[9] = 0x433900;
+	self->c64Palette[10] = 0x9a6759;
+	self->c64Palette[11] = 0x444444;
+	self->c64Palette[12] = 0x6c6c6c;
+	self->c64Palette[13] = 0x9ad284;
+	self->c64Palette[14] = 0x6c5eb5;
+	self->c64Palette[15] = 0x959595;
 	RECOIL_DecodeR8G8B8Colors(FuResource_c16_pal, 0, 128, self->c16Palette, 0);
 	RECOIL_DecodeR8G8B8Colors(self->ntsc ? FuResource_altirrantsc_pal : FuResource_altirrapal_pal, 0, 256, self->atari8Palette, 0);
 }
@@ -7705,7 +7785,7 @@ static int RECOIL_GetPackedExt(const char *filename)
 	for (ptrdiff_t i = (ptrdiff_t) strlen(filename); --i >= 0;) {
 		int c = filename[i];
 		if (c == '.')
-			return ext | 538976288;
+			return ext | 0x20202020;
 		if (c <= ' ' || c > 'z' || ext >= 16777216)
 			return 0;
 		ext = (ext << 8) + c;
@@ -7814,6 +7894,7 @@ static bool RECOIL_SetScaledSize(RECOIL *self, int width, int height, RECOILReso
 	case RECOILResolution_MSX21X2:
 	case RECOILResolution_PC801X2:
 	case RECOILResolution_PC881X2:
+	case RECOILResolution_ELEMENT_ZX1X2:
 		height <<= 1;
 		break;
 	case RECOILResolution_AMIGA1X4:
@@ -7832,6 +7913,7 @@ static void RECOIL_SetScaledPixel(RECOIL *self, int x, int y, int rgb)
 	case RECOILResolution_AMIGA2X1:
 	case RECOILResolution_AMIGA_HAME2X1:
 	case RECOILResolution_AMSTRAD2X1:
+	case RECOILResolution_AMSTRAD_PLUS2X1:
 	case RECOILResolution_TT2X1:
 	case RECOILResolution_FALCON2X1:
 	case RECOILResolution_BBC2X1:
@@ -7860,6 +7942,7 @@ static void RECOIL_SetScaledPixel(RECOIL *self, int x, int y, int rgb)
 	case RECOILResolution_PC881X2:
 	case RECOILResolution_MSX21X2:
 	case RECOILResolution_SAM_COUPE1X2:
+	case RECOILResolution_ELEMENT_ZX1X2:
 	case RECOILResolution_TRS1X2:
 		offset = (offset << 1) + x;
 		self->pixels[offset + self->width] = self->pixels[offset] = rgb;
@@ -7887,7 +7970,7 @@ static int RECOIL_Get32LittleEndian(uint8_t const *content, int contentOffset)
 static int RECOIL_GetNibble(uint8_t const *content, int contentOffset, int index)
 {
 	int b = content[contentOffset + (index >> 1)];
-	return (index & 1) == 0 ? b >> 4 : b & 15;
+	return (index & 1) == 0 ? b >> 4 : b & 0xf;
 }
 
 static bool RECOIL_IsStringAt(uint8_t const *content, int contentOffset, const char *s)
@@ -7902,11 +7985,11 @@ static bool RECOIL_CopyPrevious(uint8_t *unpacked, int unpackedOffset, int dista
 {
 	if (distance > unpackedOffset)
 		return false;
-	do {
+	while (count > 0) {
 		unpacked[unpackedOffset] = unpacked[unpackedOffset - distance];
 		unpackedOffset++;
+		count--;
 	}
-	while (--count > 0);
 	return true;
 }
 
@@ -7916,7 +7999,7 @@ static bool RECOIL_ApplyBlend(RECOIL *self)
 	for (int i = 0; i < pixelsLength; i++) {
 		int rgb1 = self->pixels[i];
 		int rgb2 = self->pixels[pixelsLength + i];
-		self->pixels[i] = (rgb1 & rgb2) + ((rgb1 ^ rgb2) >> 1 & 8355711);
+		self->pixels[i] = (rgb1 & rgb2) + ((rgb1 ^ rgb2) >> 1 & 0x7f7f7f);
 	}
 	return true;
 }
@@ -7964,10 +8047,10 @@ static bool RECOIL_DecodeBru(RECOIL *self, uint8_t const *content, int contentLe
 	for (int i = 0; i < 64; i++) {
 		switch (content[i]) {
 		case 0:
-			self->pixels[i] = 0;
+			self->pixels[i] = 0x0;
 			break;
 		case 1:
-			self->pixels[i] = 16777215;
+			self->pixels[i] = 0xffffff;
 			break;
 		default:
 			return false;
@@ -7979,7 +8062,7 @@ static bool RECOIL_DecodeBru(RECOIL *self, uint8_t const *content, int contentLe
 static void RECOIL_SetGrayscalePalette(RECOIL *self, int inverse)
 {
 	for (int c = 0; c < 256; c++)
-		self->contentPalette[c] = (c ^ inverse) * 65793;
+		self->contentPalette[c] = (c ^ inverse) * 0x10101;
 }
 
 static void RECOIL_DecodeBytes(RECOIL *self, uint8_t const *content, int contentOffset)
@@ -8005,6 +8088,11 @@ static int RECOIL_GetR8G8B8Color(uint8_t const *content, int contentOffset)
 	return content[contentOffset] << 16 | content[contentOffset + 1] << 8 | content[contentOffset + 2];
 }
 
+static int RECOIL_GetB8G8R8Color(uint8_t const *content, int contentOffset)
+{
+	return content[contentOffset + 2] << 16 | content[contentOffset + 1] << 8 | content[contentOffset];
+}
+
 static void RECOIL_DecodeR8G8B8Colors(uint8_t const *content, int contentOffset, int count, int *destination, int destinationOffset)
 {
 	for (int i = 0; i < count; i++)
@@ -8013,20 +8101,20 @@ static void RECOIL_DecodeR8G8B8Colors(uint8_t const *content, int contentOffset,
 
 static int RECOIL_GetB5G5R5Color(int c)
 {
-	c = (c & 31) << 19 | (c & 992) << 6 | (c >> 7 & 248);
-	return c | (c >> 5 & 460551);
+	c = (c & 0x1f) << 19 | (c & 0x3e0) << 6 | (c >> 7 & 0xf8);
+	return c | (c >> 5 & 0x70707);
 }
 
 static int RECOIL_GetR5G5B5Color(int c)
 {
-	c = (c & 31744) << 9 | (c & 992) << 6 | (c & 31) << 3;
-	return c | (c >> 5 & 460551);
+	c = (c & 0x7c00) << 9 | (c & 0x3e0) << 6 | (c & 0x1f) << 3;
+	return c | (c >> 5 & 0x70707);
 }
 
 static int RECOIL_GetG6R5B5Color(int c)
 {
-	c = (c & 992) << 14 | (c & 64512) | (c & 31) << 3;
-	return c | (c >> 5 & 458759) | (c >> 6 & 768);
+	c = (c & 0x3e0) << 14 | (c & 0xfc00) | (c & 0x1f) << 3;
+	return c | (c >> 5 & 0x70007) | (c >> 6 & 0x300);
 }
 
 static int RECOIL_Get729Color(int c)
@@ -8041,8 +8129,8 @@ static int RECOIL_GetFalconTrueColor(uint8_t const *content, int contentOffset)
 {
 	int rg = content[contentOffset];
 	int gb = content[contentOffset + 1];
-	int rgb = (rg & 248) << 16 | (rg & 7) << 13 | (gb & 224) << 5 | (gb & 31) << 3;
-	rgb |= (rgb >> 5 & 458759) | (rgb >> 6 & 768);
+	int rgb = (rg & 0xf8) << 16 | (rg & 7) << 13 | (gb & 0xe0) << 5 | (gb & 0x1f) << 3;
+	rgb |= (rgb >> 5 & 0x70007) | (rgb >> 6 & 0x300);
 	return rgb;
 }
 
@@ -8095,7 +8183,7 @@ static void RECOIL_DecodeScaledBitplanes(RECOIL *self, uint8_t const *content, i
 			((const MultiPaletteVtbl *) multiPalette->base.vtbl)->setLinePalette(multiPalette, self, y);
 		if (ehb) {
 			for (int c = 0; c < 32; c++)
-				self->contentPalette[32 + c] = self->contentPalette[c] >> 1 & 8355711;
+				self->contentPalette[32 + c] = self->contentPalette[c] >> 1 & 0x7f7f7f;
 		}
 		for (int x = 0; x < width; x++) {
 			int c = RECOIL_GetBitplaneWordsPixel(content, contentOffset, x, bitplanes);
@@ -8119,11 +8207,11 @@ static bool RECOIL_DecodeMono(RECOIL *self, uint8_t const *content, int contentO
 static bool RECOIL_DecodeBlackAndWhite(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, bool wordAlign, int backgroundColor)
 {
 	self->contentPalette[0] = backgroundColor;
-	self->contentPalette[1] = backgroundColor ^ 16777215;
+	self->contentPalette[1] = backgroundColor ^ 0xffffff;
 	return RECOIL_DecodeMono(self, content, contentOffset, contentLength, wordAlign);
 }
 
-static bool RECOIL_DecodeRleBlackAndWhite(RECOIL *self, RleStream *rle, int backgroundColor)
+static bool RECOIL_DecodeRleMono(RECOIL *self, RleStream *rle, int color0, int color1)
 {
 	int width = RECOIL_GetOriginalWidth(self);
 	int height = RECOIL_GetOriginalHeight(self);
@@ -8135,10 +8223,15 @@ static bool RECOIL_DecodeRleBlackAndWhite(RECOIL *self, RleStream *rle, int back
 				if (b < 0)
 					return false;
 			}
-			RECOIL_SetScaledPixel(self, x, y, (b >> (~x & 7) & 1) == 0 ? backgroundColor : backgroundColor ^ 16777215);
+			RECOIL_SetScaledPixel(self, x, y, (b >> (~x & 7) & 1) == 0 ? color0 : color1);
 		}
 	}
 	return true;
+}
+
+static bool RECOIL_DecodeRleBlackAndWhite(RECOIL *self, RleStream *rle, int backgroundColor)
+{
+	return RECOIL_DecodeRleMono(self, rle, backgroundColor, backgroundColor ^ 0xffffff);
 }
 
 static void RECOIL_DecodeBlackAndWhiteFont(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, int fontHeight)
@@ -8151,7 +8244,7 @@ static void RECOIL_DecodeBlackAndWhiteFont(RECOIL *self, uint8_t const *content,
 			if (offset < contentLength) {
 				c = content[offset] >> (~x & 7) & 1;
 				if (c != 0)
-					c = 16777215;
+					c = 0xffffff;
 			}
 			else
 				c = 0;
@@ -8163,7 +8256,9 @@ static void RECOIL_DecodeBlackAndWhiteFont(RECOIL *self, uint8_t const *content,
 static bool RECOIL_DecodePgf(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 240, 64, RECOILResolution_PORTFOLIO1X1, 1);
-	return RECOIL_DecodeBlackAndWhite(self, content, 0, contentLength, false, 16777215);
+	self->contentPalette[0] = 0x8ec1ac;
+	self->contentPalette[1] = 0x434797;
+	return RECOIL_DecodeMono(self, content, 0, contentLength, false);
 }
 
 static bool RECOIL_DecodePgc(RECOIL *self, uint8_t const *content, int contentLength)
@@ -8176,12 +8271,12 @@ static bool RECOIL_DecodePgc(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = 3;
 	rle.base.base.base.contentLength = contentLength;
-	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 16777215);
+	return RECOIL_DecodeRleMono(self, &rle.base, 0x8ec1ac, 0x434797);
 }
 
 static bool RECOIL_DecodePsion3Pic(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 22 || content[0] != 'P' || content[1] != 'I' || content[2] != 'C' || content[3] != 220 || content[4] != '0' || content[5] != '0' || (content[6] == 0 && content[7] == 0))
+	if (contentLength < 22 || content[0] != 'P' || content[1] != 'I' || content[2] != 'C' || content[3] != 0xdc || content[4] != '0' || content[5] != '0' || (content[6] == 0 && content[7] == 0))
 		return false;
 	int width = content[10] | content[11] << 8;
 	int height = content[12] | content[13] << 8;
@@ -8189,14 +8284,15 @@ static bool RECOIL_DecodePsion3Pic(RECOIL *self, uint8_t const *content, int con
 	int stride = (width + 15) >> 4 << 1;
 	if (bitmapLength != height * stride)
 		return false;
-	int bitmapOffset = 20 + RECOIL_Get32LittleEndian(content, 16);
-	if (bitmapOffset < 20 || contentLength < bitmapOffset + bitmapLength)
+	int bitmapOffset = RECOIL_Get32LittleEndian(content, 16);
+	if (bitmapOffset < 0 || bitmapOffset > contentLength - bitmapLength - 20)
 		return false;
 	if (!RECOIL_SetSize(self, width, height, RECOILResolution_PSION31X1, 1))
 		return false;
+	bitmapOffset += 20;
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) {
-			self->pixels[y * width + x] = (content[bitmapOffset + (x >> 3)] >> (x & 7) & 1) == 0 ? 16777215 : 0;
+			self->pixels[y * width + x] = (content[bitmapOffset + (x >> 3)] >> (x & 7) & 1) == 0 ? 0xffffff : 0;
 		}
 		bitmapOffset += stride;
 	}
@@ -8207,16 +8303,16 @@ static bool RECOIL_DecodeGrb(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength < 19)
 		return false;
-	if (RECOIL_IsStringAt(content, 0, "HPHP48-") && content[8] == 30 && content[9] == 43 && (content[10] & 15) == 0) {
+	if (RECOIL_IsStringAt(content, 0, "HPHP48-") && content[8] == 0x1e && content[9] == 0x2b && (content[10] & 0xf) == 0) {
 		int nibbles = content[10] >> 4 | content[11] << 4 | content[12] << 12;
-		int height = content[13] | content[14] << 8 | (content[15] & 15) << 16;
+		int height = content[13] | content[14] << 8 | (content[15] & 0xf) << 16;
 		int width = content[15] >> 4 | content[16] << 4 | content[17] << 12;
 		int bytesPerLine = (width + 7) >> 3;
 		if (nibbles != (contentLength << 1) - 21 || contentLength != 18 + height * bytesPerLine || !RECOIL_SetSize(self, width, height, RECOILResolution_HP481X1, 1))
 			return false;
 		for (int y = 0; y < height; y++) {
 			for (int x = 0; x < width; x++)
-				self->pixels[y * width + x] = (content[18 + y * bytesPerLine + (x >> 3)] >> (x & 7) & 1) == 0 ? 16777215 : 0;
+				self->pixels[y * width + x] = (content[18 + y * bytesPerLine + (x >> 3)] >> (x & 7) & 1) == 0 ? 0xffffff : 0;
 		}
 		return true;
 	}
@@ -8240,7 +8336,7 @@ static bool RECOIL_DecodeGrb(RECOIL *self, uint8_t const *content, int contentLe
 					if (b < 0)
 						return false;
 				}
-				self->pixels[y * width + x] = (b >> (bit ^ 4) & 1) == 0 ? 16777215 : 0;
+				self->pixels[y * width + x] = (b >> (bit ^ 4) & 1) == 0 ? 0xffffff : 0;
 			}
 		}
 		return true;
@@ -8263,7 +8359,7 @@ static bool RECOIL_DecodeTrsHr(RECOIL *self, uint8_t const *content, int content
 		for (int x = 0; x < 640; x++) {
 			int c = content[y * 80 + (x >> 3)] >> (~x & 7) & 1;
 			if (c != 0)
-				c = 16777215;
+				c = 0xffffff;
 			int pixelsOffset = y * 1280 + x;
 			self->pixels[pixelsOffset + 640] = self->pixels[pixelsOffset] = c;
 		}
@@ -8284,26 +8380,26 @@ static bool RECOIL_DecodeTrsShr(RECOIL *self, uint8_t const *content, int conten
 
 static bool RECOIL_DecodeRle(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 520 || content[0] != 27 || content[1] != 71 || content[2] != 72)
+	if (contentLength < 520 || content[0] != 0x1b || content[1] != 0x47 || content[2] != 0x48)
 		return false;
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_TRS1X1, 1);
 	int count = 0;
 	int contentOffset = 3;
-	int c = 16777215;
+	int c = 0xffffff;
 	for (int pixelsOffset = 0; pixelsOffset < 49152; pixelsOffset++) {
 		while (count == 0) {
 			if (contentOffset >= contentLength)
 				return false;
 			count = content[contentOffset++];
-			if (count < 32 || count > 127) {
+			if (count < 0x20 || count > 0x7f) {
 				if (pixelsOffset == 49151) {
 					self->pixels[pixelsOffset] = c;
 					return true;
 				}
 				return false;
 			}
-			c ^= 16777215;
-			count -= 32;
+			c ^= 0xffffff;
+			count -= 0x20;
 		}
 		self->pixels[pixelsOffset] = c;
 		count--;
@@ -8313,16 +8409,16 @@ static bool RECOIL_DecodeRle(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeCocoClp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 306 || content[305] != 100)
+	if (contentLength != 306 || content[305] != 0x64)
 		return false;
 	for (int i = 0; i < 25; i++) {
-		static const uint8_t HEADER[25] = { 0, 0, 0, 3, 1, 94, 0, 0, 32, 0, 32, 1, 1, 44, 0, 10,
-			0, 56, 0, 32, 0, 56, 0, 32, 5 };
+		static const uint8_t HEADER[25] = { 0x0, 0x0, 0x0, 0x3, 0x1, 0x5e, 0x0, 0x0, 0x20, 0x0, 0x20, 0x1, 0x1, 0x2c, 0x0, 0xa,
+			0x0, 0x38, 0x0, 0x20, 0x0, 0x38, 0x0, 0x20, 0x5 };
 		if (content[i] != HEADER[i])
 			return false;
 	}
 	RECOIL_SetSize(self, 40, 56, RECOILResolution_COCO1X1, 1);
-	return RECOIL_DecodeBlackAndWhite(self, content, 25, 305, false, 16777215);
+	return RECOIL_DecodeBlackAndWhite(self, content, 25, 305, false, 0xffffff);
 }
 
 static bool RECOIL_DecodeCocoMax(RECOIL *self, uint8_t const *content, int contentLength)
@@ -8336,7 +8432,7 @@ static bool RECOIL_DecodeCocoMax(RECOIL *self, uint8_t const *content, int conte
 	default:
 		return false;
 	}
-	if (content[0] != 0 || content[1] != 24 || content[2] > 1 || content[3] != 14 || content[4] != 0)
+	if (content[0] != 0 || content[1] != 0x18 || content[2] > 1 || content[3] != 0xe || content[4] != 0)
 		return false;
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_COCO1X1, 1);
 	return RECOIL_DecodeBlackAndWhite(self, content, 5, 6149, false, 0);
@@ -8344,12 +8440,12 @@ static bool RECOIL_DecodeCocoMax(RECOIL *self, uint8_t const *content, int conte
 
 static bool RECOIL_DecodeP11(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if ((contentLength != 3083 && contentLength != 3243) || content[0] != 0 || content[1] != 12 || content[3] != 14 || content[4] != 0)
+	if ((contentLength != 3083 && contentLength != 3243) || content[0] != 0 || content[1] != 0xc || content[3] != 0xe || content[4] != 0)
 		return false;
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_COCO2X2, 1);
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 256; x++) {
-			static const int PALETTE[4] = { 524032, 16776960, 3868927, 13369403 };
+			static const int PALETTE[4] = { 0x7ff00, 0xffff00, 0x3b08ff, 0xcc003b };
 			int c = content[5 + ((y & ~1) << 4) + (x >> 3)] >> (~x & 6) & 3;
 			self->pixels[(y << 8) + x] = PALETTE[c];
 		}
@@ -8361,7 +8457,7 @@ static bool RECOIL_DecodeMac(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength < 512)
 		return false;
-	int contentOffset = RECOIL_IsStringAt(content, 65, "PNTG") ? 128 : 0;
+	int contentOffset = RECOIL_IsStringAt(content, 0x41, "PNTG") ? 128 : 0;
 	if (content[contentOffset] != 0 || content[contentOffset + 1] != 0 || content[contentOffset + 2] != 0 || content[contentOffset + 3] > 3)
 		return false;
 	RECOIL_SetSize(self, 576, 720, RECOILResolution_MACINTOSH1X1, 1);
@@ -8370,7 +8466,7 @@ static bool RECOIL_DecodeMac(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = contentOffset + 512;
 	rle.base.base.base.contentLength = contentLength;
-	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 16777215);
+	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 0xffffff);
 }
 
 static void RECOIL_DecodePlayStation(uint8_t const *content, int contentOffset, int *pixels, int pixelsLength)
@@ -8409,7 +8505,7 @@ static bool RECOIL_DecodeTim(RECOIL *self, uint8_t const *content, int contentLe
 	int height;
 	int pixelsLength;
 	int bitmapOffset;
-	switch (content[4] & 15) {
+	switch (content[4] & 0xf) {
 	case 2:
 		width = content[16] | content[17] << 8;
 		height = content[18] | content[19] << 8;
@@ -8433,7 +8529,7 @@ static bool RECOIL_DecodeTim(RECOIL *self, uint8_t const *content, int contentLe
 		pixelsLength = self->width * self->height;
 		for (int i = 0; i < pixelsLength; i++) {
 			int b = content[bitmapOffset + (i >> 1)];
-			self->pixels[i] = self->contentPalette[(i & 1) == 0 ? b & 15 : b >> 4];
+			self->pixels[i] = self->contentPalette[(i & 1) == 0 ? b & 0xf : b >> 4];
 		}
 		return true;
 	case 9:
@@ -8580,11 +8676,11 @@ static bool RECOIL_DecodeBbg(RECOIL *self, uint8_t const *content, int contentLe
 
 static int RECOIL_GetOricHeader(uint8_t const *content, int contentLength)
 {
-	if (contentLength < 26 || content[0] != 22 || content[1] != 22 || content[2] != 22 || content[3] != 36 || content[4] != 0 || content[5] != 0 || content[6] != 128 || content[7] != 0 || content[12] != 0)
+	if (contentLength < 26 || content[0] != 0x16 || content[1] != 0x16 || content[2] != 0x16 || content[3] != 0x24 || content[4] != 0x0 || content[5] != 0x0 || content[6] != 0x80 || content[7] != 0x0 || content[12] != 0x0)
 		return 0;
 	int contentOffset = 13;
 	while (content[contentOffset++] != 0) {
-		if (contentOffset >= 26)
+		if (contentOffset >= 0x1a)
 			return 0;
 	}
 	return contentOffset;
@@ -8617,17 +8713,17 @@ static bool RECOIL_DecodeHrs(RECOIL *self, uint8_t const *content, int contentLe
 		for (int col = 0; col < 40; col++) {
 			int offset = y * 40 + col;
 			int b = content[contentOffset + offset];
-			int inverse = b >= 128 ? 7 : 0;
-			switch (b & 120) {
-			case 0:
+			int inverse = b >= 0x80 ? 7 : 0;
+			switch (b & 0x78) {
+			case 0x0:
 				ink = b & 7;
 				b = 0;
 				break;
-			case 8:
-			case 24:
+			case 0x8:
+			case 0x18:
 				b = 0;
 				break;
-			case 16:
+			case 0x10:
 				paper = b & 7;
 				b = 0;
 				break;
@@ -8643,12 +8739,12 @@ static bool RECOIL_DecodeHrs(RECOIL *self, uint8_t const *content, int contentLe
 
 static int RECOIL_GetAmstradHeader(uint8_t const *content, int contentLength)
 {
-	if (contentLength < 128 || (content[24] | content[25] << 8) != contentLength - 128 || content[64] != content[24] || content[65] != content[25] || content[66] != 0)
+	if (contentLength < 128 || (content[0x18] | content[0x19] << 8) != contentLength - 128 || content[0x40] != content[0x18] || content[0x41] != content[0x19] || content[0x42] != 0)
 		return 0;
 	int sum = 0;
 	for (int i = 0; i < 67; i++)
 		sum += content[i];
-	if ((content[67] | content[68] << 8) != sum)
+	if ((content[0x43] | content[0x44] << 8) != sum)
 		return 0;
 	return 128;
 }
@@ -8663,16 +8759,25 @@ static bool RECOIL_DecodeAmstradFnt(RECOIL *self, uint8_t const *content, int co
 	return true;
 }
 
-static bool RECOIL_DecodeAmstradMode2(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height)
+static int RECOIL_GetAmstradLineOffset(int y, int bytesPerLine, bool overscan)
 {
-	RECOIL_SetSize(self, width, height << 1, RECOILResolution_AMSTRAD1X2, 1);
-	for (int y = 0; y < height; y++) {
-		for (int x = 0; x < width; x++) {
-			int offset = (y * width << 1) + x;
-			int c = content[contentOffset + ((y & 7) << 11) + (((y >> 3) * width + x) >> 3)] >> (~x & 7) & 1;
-			self->pixels[offset + width] = self->pixels[offset] = self->contentPalette[c];
-		}
+	return ((y & 7) << 11) + (y >> 3) * bytesPerLine + (overscan && y >= 128 ? 0x3800 : 0);
+}
+
+static void RECOIL_DecodeAmstradMode2Line(RECOIL *self, uint8_t const *content, int lineOffset, int y)
+{
+	for (int x = 0; x < self->width; x++) {
+		int offset = (y * self->width << 1) + x;
+		int c = content[lineOffset + (x >> 3)] >> (~x & 7) & 1;
+		self->pixels[offset + self->width] = self->pixels[offset] = self->contentPalette[c];
 	}
+}
+
+static bool RECOIL_DecodeAmstradMode2(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, RECOILResolution resolution, bool overscan)
+{
+	RECOIL_SetSize(self, width, height << 1, resolution, 1);
+	for (int y = 0; y < height; y++)
+		RECOIL_DecodeAmstradMode2Line(self, content, contentOffset + RECOIL_GetAmstradLineOffset(y, width >> 3, overscan), y);
 	return true;
 }
 
@@ -8682,77 +8787,342 @@ static bool RECOIL_DecodeHgb(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != contentOffset + 16384)
 		return false;
 	self->contentPalette[0] = 0;
-	self->contentPalette[1] = 16777215;
-	return RECOIL_DecodeAmstradMode2(self, content, contentOffset, 512, 256);
+	self->contentPalette[1] = 0xffffff;
+	return RECOIL_DecodeAmstradMode2(self, content, contentOffset, 512, 256, RECOILResolution_AMSTRAD1X2, false);
 }
 
-static int RECOIL_SetAmstradPalette(RECOIL *self, const char *filename)
+static bool RECOIL_SetAmstradFirmwarePalette(RECOIL *self, uint8_t const *content, int contentOffset, int count)
+{
+	int any = 0;
+	for (int i = 0; i < count; i++) {
+		int c = content[contentOffset + i];
+		if (c > 26) {
+			memset(self->contentPalette + i, 0, (count - i) * sizeof(int));
+			for (; i < count; i++) {
+				if (content[contentOffset + i] != 0xff)
+					return false;
+			}
+			break;
+		}
+		any |= c;
+		static const uint8_t TRI_LEVEL[3] = { 0, 0x80, 0xff };
+		self->contentPalette[i] = TRI_LEVEL[c / 3 % 3] << 16 | TRI_LEVEL[c / 9] << 8 | TRI_LEVEL[c % 3];
+	}
+	return any != 0;
+}
+
+static int RECOIL_SetAmstradPlusPalette(RECOIL *self, uint8_t const *content, int contentOffset, int count)
+{
+	for (int i = 0; i < count; i++) {
+		int g = content[contentOffset + (i << 1) + 1];
+		if (g > 15) {
+			memset(self->contentPalette + i, 0, (count - i) * sizeof(int));
+			for (int j = i; j < count; j++) {
+				if (content[contentOffset + (j << 1)] != 0xff || content[contentOffset + (j << 1) + 1] != 0xff)
+					return 0;
+			}
+			return i;
+		}
+		int rb = content[contentOffset + (i << 1)];
+		int rgb = rb >> 4 << 16 | g << 8 | (rb & 0xf);
+		self->contentPalette[i] = rgb * 0x11;
+	}
+	return count;
+}
+
+static bool RECOIL_SetAmstradPalette(RECOIL *self, uint8_t const *content, int contentOffset)
+{
+	switch (content[contentOffset]) {
+	case 0:
+	case 3:
+		return RECOIL_SetAmstradFirmwarePalette(self, content, contentOffset + 1, 16);
+	case 1:
+	case 4:
+		return RECOIL_SetAmstradFirmwarePalette(self, content, contentOffset + 1, 4);
+	case 2:
+		return RECOIL_SetAmstradFirmwarePalette(self, content, contentOffset + 1, 2);
+	case 0x8c:
+		return RECOIL_SetAmstradPlusPalette(self, content, contentOffset + 1, 16) > 0;
+	case 0x8d:
+		return RECOIL_SetAmstradPlusPalette(self, content, contentOffset + 1, 4) > 0;
+	case 0x8e:
+		return RECOIL_SetAmstradPlusPalette(self, content, contentOffset + 1, 2) > 0;
+	default:
+		return false;
+	}
+}
+
+static int RECOIL_ReadAmstradPaletteFile(RECOIL *self, const char *filename)
 {
 	uint8_t pal[368];
 	int palLength = RECOIL_ReadCompanionFile(self, filename, "PAL", "pal", pal, 368);
 	int palOffset = RECOIL_GetAmstradHeader(pal, palLength);
-	if (palLength != palOffset + 239)
-		return -1;
-	for (int i = 0; i < 16; i++) {
-		int c = pal[palOffset + 3 + i * 12];
-		if (c < 64 || c > 95)
-			return -1;
-		self->contentPalette[i] = RECOIL_AMSTRAD_PALETTE[c - 64];
+	if (palLength == palOffset + 239) {
+		for (int i = 0; i < 16; i++) {
+			int c = pal[palOffset + 3 + i * 12];
+			if (c < 0x40 || c > 0x5f)
+				return -1;
+			self->contentPalette[i] = RECOIL_AMSTRAD_PALETTE[c - 0x40];
+		}
+		int mode = pal[palOffset];
+		return mode > 4 ? -1 : mode;
 	}
-	return pal[palOffset];
+	palLength = RECOIL_ReadCompanionFile(self, filename, "KIT", "kit", pal, 161);
+	palOffset = 128;
+	if (palLength == palOffset + 32) {
+		int colors = RECOIL_SetAmstradPlusPalette(self, pal, palOffset, 16);
+		return colors > 4 ? 0x8c : colors > 2 ? 0x8d : colors > 0 ? 0x8e : -1;
+	}
+	return -1;
 }
 
-static void RECOIL_DecodeAmstradMode0Line(RECOIL *self, uint8_t const *content, int lineOffset, int y)
+static bool RECOIL_UnpackConvImgCpc(uint8_t const *content, int contentOffset, int contentLength, uint8_t *unpacked, int unpackedLength)
 {
-	int skip = self->resolution == RECOILResolution_AMSTRAD1X1 ? (y ^ (y >= self->height ? 1 : 0)) & 1 : 0;
+	int unpackedOffset = 0;
+	int bits = 0;
+	while (contentOffset < contentLength) {
+		if (bits <= 1) {
+			bits = content[contentOffset++] | 0x100;
+			if (contentOffset >= contentLength)
+				return false;
+		}
+		int compressed = bits & 1;
+		bits >>= 1;
+		if (compressed == 0) {
+			if (unpackedOffset >= unpackedLength)
+				return false;
+			unpacked[unpackedOffset++] = content[contentOffset++];
+		}
+		else {
+			int b = content[contentOffset++];
+			int distance;
+			int count;
+			if (b >= 0x80) {
+				if (contentOffset >= contentLength)
+					return false;
+				count = (b >> 4) - 5;
+				distance = ((b & 0xf) << 8) + content[contentOffset++] + 1;
+			}
+			else if (b >= 0x40) {
+				distance = b - 0x3f;
+				count = 2;
+			}
+			else if (b >= 0x20) {
+				if (contentOffset >= contentLength)
+					return false;
+				count = b - 30;
+				distance = content[contentOffset++] + 1;
+			}
+			else if (b >= 0x10) {
+				if (contentOffset + 1 >= contentLength)
+					return false;
+				distance = ((b - 0x10) << 8) + content[contentOffset++] + 1;
+				count = content[contentOffset++] + 1;
+			}
+			else if (b == 0xf) {
+				if (contentOffset >= contentLength)
+					return false;
+				count = distance = content[contentOffset++] + 1;
+			}
+			else if (b >= 2)
+				count = distance = b;
+			else if (b == 1)
+				count = distance = 256;
+			else
+				return contentOffset == contentLength && unpackedOffset == unpackedLength;
+			if (unpackedOffset + count > unpackedLength)
+				count = unpackedLength - unpackedOffset;
+			if (!RECOIL_CopyPrevious(unpacked, unpackedOffset, distance, count))
+				return false;
+			unpackedOffset += count;
+		}
+	}
+	return false;
+}
+
+static int RECOIL_GetAmstradMode0Index(int x, int b)
+{
+	if ((x & 2) == 0)
+		b >>= 1;
+	return ((b & 1) << 3) + (b >> 2 & 4) + (b >> 1 & 2) + (b >> 6 & 1);
+}
+
+static void RECOIL_DecodeAmstradMode0Line(RECOIL *self, uint8_t const *content, int lineOffset, int y, int skip)
+{
 	for (int x = 0; x < self->width; x++) {
 		int i = x + skip;
 		int b = i >= self->width ? 0 : content[lineOffset + (i >> 2)];
-		if ((i & 2) == 0)
-			b >>= 1;
-		self->pixels[y * self->width + x] = self->contentPalette[((b & 1) << 3) + (b >> 2 & 4) + (b >> 1 & 2) + (b >> 6 & 1)];
+		self->pixels[y * self->width + x] = self->contentPalette[RECOIL_GetAmstradMode0Index(i, b)];
 	}
+}
+
+static bool RECOIL_DecodeAmstradMode0(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, RECOILResolution resolution, bool overscan)
+{
+	RECOIL_SetSize(self, width, height, resolution, 1);
+	for (int y = 0; y < height; y++)
+		RECOIL_DecodeAmstradMode0Line(self, content, contentOffset + RECOIL_GetAmstradLineOffset(y, width >> 2, overscan), y, 0);
+	return true;
+}
+
+static int RECOIL_GetAmstradMode1Index(int x, int b)
+{
+	b >>= ~x & 3;
+	return ((b & 1) << 1) + (b >> 4 & 1);
 }
 
 static void RECOIL_DecodeAmstradMode1Line(RECOIL *self, uint8_t const *content, int lineOffset, int y)
 {
-	for (int x = 0; x < self->width; x++) {
-		int b = content[lineOffset + (x >> 2)] >> (~x & 3);
-		self->pixels[y * self->width + x] = self->contentPalette[((b & 1) << 1) + (b >> 4 & 1)];
+	for (int x = 0; x < self->width; x++)
+		self->pixels[y * self->width + x] = self->contentPalette[RECOIL_GetAmstradMode1Index(x, content[lineOffset + (x >> 2)])];
+}
+
+static bool RECOIL_DecodeAmstradMode1(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, RECOILResolution resolution, bool overscan)
+{
+	RECOIL_SetSize(self, width, height, resolution, 1);
+	for (int y = 0; y < height; y++)
+		RECOIL_DecodeAmstradMode1Line(self, content, contentOffset + RECOIL_GetAmstradLineOffset(y, width >> 2, overscan), y);
+	return true;
+}
+
+static bool RECOIL_DecodeAmstradScreen(RECOIL *self, uint8_t const *content, int contentOffset, int width, int height, int mode, bool overscan)
+{
+	switch (mode) {
+	case 0:
+		return RECOIL_DecodeAmstradMode0(self, content, contentOffset, width, height, RECOILResolution_AMSTRAD2X1, overscan);
+	case 1:
+		return RECOIL_DecodeAmstradMode1(self, content, contentOffset, width, height, RECOILResolution_AMSTRAD1X1, overscan);
+	case 2:
+		return RECOIL_DecodeAmstradMode2(self, content, contentOffset, width << 1, height, RECOILResolution_AMSTRAD1X2, overscan);
+	case 3:
+		RECOIL_SetSize(self, width, height, RECOILResolution_AMSTRAD1X1, 1);
+		for (int y = 0; y < height; y += 2) {
+			int lineOffset = contentOffset + RECOIL_GetAmstradLineOffset(y, width >> 2, overscan);
+			RECOIL_DecodeAmstradMode1Line(self, content, lineOffset, y);
+			RECOIL_DecodeAmstradMode0Line(self, content, lineOffset + 0x800, y + 1, 0);
+		}
+		return true;
+	case 4:
+		if (width != 320)
+			return false;
+		int yEgx = content[contentOffset + 0x37e5] - 0x8d;
+		if (yEgx >> 1 != 0)
+			return false;
+		RECOIL_SetSize(self, 640, 400, RECOILResolution_AMSTRAD1X2, 1);
+		for (int y = 0; y < 200; y++) {
+			int lineOffset = contentOffset + RECOIL_GetAmstradLineOffset(y, 80, false);
+			if (((y ^ yEgx) & 1) == 0)
+				RECOIL_DecodeAmstradMode2Line(self, content, lineOffset, y);
+			else {
+				for (int x = 0; x < 320; x++) {
+					int offset = y * 1280 + (x << 1);
+					int b = content[lineOffset + (x >> 2)];
+					self->pixels[offset + 641] = self->pixels[offset + 640] = self->pixels[offset + 1] = self->pixels[offset] = self->contentPalette[RECOIL_GetAmstradMode1Index(x, b)];
+				}
+			}
+		}
+		return true;
+	case 0x8c:
+		return RECOIL_DecodeAmstradMode0(self, content, contentOffset, width, height, RECOILResolution_AMSTRAD_PLUS2X1, overscan);
+	case 0x8d:
+		return RECOIL_DecodeAmstradMode1(self, content, contentOffset, width, height, RECOILResolution_AMSTRAD_PLUS1X1, overscan);
+	case 0x8e:
+		return RECOIL_DecodeAmstradMode2(self, content, contentOffset, width << 1, height, RECOILResolution_AMSTRAD_PLUS1X2, overscan);
+	default:
+		return false;
 	}
+}
+
+static bool RECOIL_DecodeAmstradScrPk(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, uint8_t *unpacked, int width, int height)
+{
+	if (!RECOIL_UnpackConvImgCpc(content, contentOffset + 21, contentLength, unpacked, (width >> 2) * height))
+		return false;
+	int mode = content[contentOffset + 4];
+	if (mode > 1 || !RECOIL_SetAmstradFirmwarePalette(self, content, contentOffset + 5, mode == 0 ? 16 : 4))
+		return false;
+	RECOIL_SetSize(self, width, height, mode == 0 ? RECOILResolution_AMSTRAD2X1 : RECOILResolution_AMSTRAD1X1, 1);
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int b = unpacked[(x >> 2) * height + y];
+			self->pixels[y * width + x] = self->contentPalette[mode == 0 ? RECOIL_GetAmstradMode0Index(x, b) : RECOIL_GetAmstradMode1Index(x, b)];
+		}
+	}
+	return true;
+}
+
+static bool RECOIL_DecodeAmstradScrPk2(RECOIL *self, uint8_t const *content, int contentOffset, int contentLength, uint8_t *unpacked, int unpackedLength, int width, int height)
+{
+	if (!RECOIL_UnpackConvImgCpc(content, contentOffset + 4, contentLength, unpacked, unpackedLength))
+		return false;
+	bool overscan = width == 384;
+	int paletteOffset = overscan ? 0x600 : 0x17d0;
+	return RECOIL_SetAmstradPalette(self, unpacked, paletteOffset) && RECOIL_DecodeAmstradScreen(self, unpacked, 0, width, height, unpacked[paletteOffset], overscan);
 }
 
 static bool RECOIL_DecodeAmstradScr(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	uint8_t unpacked[16384];
+	uint8_t unpacked[31936];
 	int contentOffset = RECOIL_GetAmstradHeader(content, contentLength);
+	int width = 320;
+	int height = 200;
+	bool overscan = false;
 	switch (contentLength - contentOffset) {
+	case 0:
+	case 1:
+	case 2:
+	case 3:
+		return false;
+	case 15872:
+		width = 256;
+		height = 192;
+		break;
 	case 16336:
 	case 16384:
 		break;
+	case 31936:
+		width = 384;
+		height = 272;
+		overscan = true;
+		break;
 	default:
+		switch (RECOIL_Get32LittleEndian(content, contentOffset)) {
+		case 1280527184:
+			if (RECOIL_DecodeAmstradScrPk(self, content, contentOffset, contentLength, unpacked, 320, 200))
+				return true;
+			break;
+		case 1280658256:
+			if (RECOIL_DecodeAmstradScrPk(self, content, contentOffset, contentLength, unpacked, 256, 192))
+				return true;
+			break;
+		case 1280723792:
+		case 1347832656:
+			if (RECOIL_DecodeAmstradScrPk2(self, content, contentOffset, contentLength, unpacked, 31936, 384, 272))
+				return true;
+			break;
+		case 1347636048:
+			if (RECOIL_DecodeAmstradScrPk2(self, content, contentOffset, contentLength, unpacked, 16336, 320, 200))
+				return true;
+			break;
+		case 1347767120:
+			if (RECOIL_DecodeAmstradScrPk2(self, content, contentOffset, contentLength, unpacked, 15872, 256, 192))
+				return true;
+			break;
+		default:
+			break;
+		}
 		if (!AmstradStream_UnpackFile(content, contentOffset, contentLength, unpacked, 16384))
 			return false;
 		content = unpacked;
 		contentOffset = 0;
 		break;
 	}
-	switch (RECOIL_SetAmstradPalette(self, filename)) {
-	case 0:
-		RECOIL_SetSize(self, 320, 200, RECOILResolution_AMSTRAD2X1, 1);
-		for (int y = 0; y < 200; y++)
-			RECOIL_DecodeAmstradMode0Line(self, content, contentOffset + ((y & 7) << 11) + (y >> 3) * 80, y);
-		return true;
-	case 1:
-		RECOIL_SetSize(self, 320, 200, RECOILResolution_AMSTRAD1X1, 1);
-		for (int y = 0; y < 200; y++)
-			RECOIL_DecodeAmstradMode1Line(self, content, contentOffset + ((y & 7) << 11) + (y >> 3) * 80, y);
-		return true;
-	case 2:
-		return RECOIL_DecodeAmstradMode2(self, content, contentOffset, 640, 200);
-	default:
-		return false;
+	int mode = RECOIL_ReadAmstradPaletteFile(self, filename);
+	if (mode < 0) {
+		int paletteOffset = contentOffset + (width == 384 ? 0x600 : 0x17d0);
+		if (!RECOIL_SetAmstradPalette(self, content, paletteOffset))
+			return false;
+		mode = content[paletteOffset];
 	}
+	return RECOIL_DecodeAmstradScreen(self, content, contentOffset, width, height, mode, overscan);
 }
 
 static bool RECOIL_DecodeWin(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
@@ -8760,7 +9130,7 @@ static bool RECOIL_DecodeWin(RECOIL *self, const char *filename, uint8_t const *
 	if (contentLength < 6)
 		return false;
 	int width = content[contentLength - 4] | content[contentLength - 3] << 8;
-	if (width == 0 || width > 640)
+	if (width < 2 || width > 640)
 		return false;
 	int height = content[contentLength - 2];
 	if (height == 0 || height > 200)
@@ -8774,12 +9144,11 @@ static bool RECOIL_DecodeWin(RECOIL *self, const char *filename, uint8_t const *
 		content = unpacked;
 		contentOffset = 0;
 	}
-	if (RECOIL_SetAmstradPalette(self, filename) != 0)
+	if (RECOIL_ReadAmstradPaletteFile(self, filename) != 0)
 		return false;
-	width >>= 1;
-	RECOIL_SetSize(self, width, height, RECOILResolution_AMSTRAD2X1, 1);
+	RECOIL_SetSize(self, width >> 1, height, RECOILResolution_AMSTRAD2X1, 1);
 	for (int y = 0; y < height; y++)
-		RECOIL_DecodeAmstradMode0Line(self, content, contentOffset + y * bytesPerLine, y);
+		RECOIL_DecodeAmstradMode0Line(self, content, contentOffset + y * bytesPerLine, y, 0);
 	return true;
 }
 
@@ -8794,14 +9163,14 @@ static bool RECOIL_DecodeCm5(RECOIL *self, const char *filename, uint8_t const *
 	for (int y = 0; y < 256; y++) {
 		for (int x = 0; x < 288; x++) {
 			int c;
-			switch (gfx[y * 72 + (x >> 2)] >> (~x & 3) & 17) {
-			case 0:
+			switch (gfx[y * 72 + (x >> 2)] >> (~x & 3) & 0x11) {
+			case 0x0:
 				c = 3 + (y << 3) + x / 48;
 				break;
-			case 1:
+			case 0x1:
 				c = 1 + (y << 3);
 				break;
-			case 16:
+			case 0x10:
 				c = 2 + (y << 3);
 				break;
 			default:
@@ -8809,9 +9178,9 @@ static bool RECOIL_DecodeCm5(RECOIL *self, const char *filename, uint8_t const *
 				break;
 			}
 			c = content[c];
-			if (c < 64 || c > 95)
+			if (c < 0x40 || c > 0x5f)
 				return false;
-			self->pixels[y * 288 + x] = RECOIL_AMSTRAD_PALETTE[c - 64];
+			self->pixels[y * 288 + x] = RECOIL_AMSTRAD_PALETTE[c - 0x40];
 		}
 	}
 	return true;
@@ -8857,14 +9226,17 @@ static bool RECOIL_DecodeSgx(RECOIL *self, uint8_t const *content, int contentLe
 			}
 			else
 				return false;
+			if (chunkWidth == 0)
+				return false;
 			if (chunkLeft == 0)
 				height += rowHeight = chunkHeight;
 			else if (chunkHeight != rowHeight)
 				return false;
 			chunkLeft += chunkWidth;
-			contentOffset += chunkHeight * chunkStride;
-			if (contentOffset > contentLength)
+			int chunkLength = chunkHeight * chunkStride;
+			if (chunkLength > contentLength - contentOffset)
 				return false;
+			contentOffset += chunkLength;
 		}
 	}
 	if (width == 0)
@@ -8894,7 +9266,7 @@ static bool RECOIL_DecodeSgx(RECOIL *self, uint8_t const *content, int contentLe
 				for (int y = 0; y < rowHeight; y++) {
 					for (int x = 0; x < chunkWidth; x++) {
 						int b = content[contentOffset + (x >> 2)] >> (~x & 3);
-						static const int PALETTE4[4] = { 16777215, 11184810, 0, 5592405 };
+						static const int PALETTE4[4] = { 0xffffff, 0xaaaaaa, 0x0, 0x555555 };
 						self->pixels[(chunkTop + y) * width + chunkLeft + x] = PALETTE4[(b >> 3 & 2) + (b & 1)];
 					}
 					contentOffset += chunkStride;
@@ -8908,7 +9280,7 @@ static bool RECOIL_DecodeSgx(RECOIL *self, uint8_t const *content, int contentLe
 				for (int y = 0; y < rowHeight; y++) {
 					for (int x = 0; x < chunkWidth; x++) {
 						int c = RECOIL_GetNibble(content, contentOffset, x);
-						static const int PALETTE16[16] = { 16777088, 0, 16744448, 8388608, 65535, 128, 8421631, 255, 16777215, 32768, 65280, 16711935, 16776960, 8421504, 16744576, 16711680 };
+						static const int PALETTE16[16] = { 0xffff80, 0x0, 0xff8000, 0x800000, 0xffff, 0x80, 0x8080ff, 0xff, 0xffffff, 0x8000, 0xff00, 0xff00ff, 0xffff00, 0x808080, 0xff8080, 0xff0000 };
 						self->pixels[(chunkTop + y) * width + chunkLeft + x] = PALETTE16[c];
 					}
 					contentOffset += chunkStride;
@@ -8920,30 +9292,29 @@ static bool RECOIL_DecodeSgx(RECOIL *self, uint8_t const *content, int contentLe
 	return true;
 }
 
-static bool RECOIL_SetAmstradFirmwarePalette(RECOIL *self, uint8_t const *content, int contentOffset, int count)
-{
-	for (int i = 0; i < count; i++) {
-		int c = content[contentOffset + i];
-		if (c > 26)
-			return false;
-		static const uint8_t TRI_LEVEL[3] = { 0, 128, 255 };
-		self->contentPalette[i] = TRI_LEVEL[c / 3 % 3] << 16 | TRI_LEVEL[c / 9] << 8 | TRI_LEVEL[c % 3];
-	}
-	return true;
-}
-
 static bool RECOIL_SetAmstradFirmwarePalette16(RECOIL *self, uint8_t const *content)
 {
 	return content[5] == 1 && RECOIL_SetAmstradFirmwarePalette(self, content, 6, 16);
 }
 
-static bool RECOIL_DecodePphFrame(RECOIL *self, const char *filename, const char *upperExt, const char *lowerExt, uint8_t *bitmap, uint8_t const *pph, int yOffset)
+static bool RECOIL_DecodePphFrame(RECOIL *self, const char *filename, const char *upperExt, const char *lowerExt, uint8_t *bitmap, uint8_t const *pph, int frame)
 {
 	int bitmapStride = self->width >> 2;
 	int bitmapLength = self->height * bitmapStride;
 	if (RECOIL_ReadCompanionFile(self, filename, upperExt, lowerExt, bitmap, bitmapLength + 1) != bitmapLength)
 		return false;
-	if (pph[0] == 5) {
+	int yOffset = frame * self->height;
+	switch (pph[0]) {
+	case 3:
+		for (int y = 0; y < self->height; y++)
+			RECOIL_DecodeAmstradMode0Line(self, bitmap, y * bitmapStride, yOffset + y, (y ^ frame) & 1);
+		break;
+	case 4:
+		for (int y = 0; y < self->height; y++)
+			RECOIL_DecodeAmstradMode0Line(self, bitmap, y * bitmapStride, yOffset + y, 0);
+		break;
+	case 5:
+		;
 		int paletteOffset = 6;
 		int paletteLines = 0;
 		for (int y = 0; y < self->height; y++) {
@@ -8962,10 +9333,9 @@ static bool RECOIL_DecodePphFrame(RECOIL *self, const char *filename, const char
 			RECOIL_DecodeAmstradMode1Line(self, bitmap, y * bitmapStride, yOffset + y);
 			paletteLines--;
 		}
-	}
-	else {
-		for (int y = 0; y < self->height; y++)
-			RECOIL_DecodeAmstradMode0Line(self, bitmap, y * bitmapStride, yOffset + y);
+		break;
+	default:
+		abort();
 	}
 	return true;
 }
@@ -9002,7 +9372,7 @@ static bool RECOIL_DecodePph(RECOIL *self, const char *filename, uint8_t const *
 		return false;
 	RECOIL_SetSize(self, width, height, resolution, 2);
 	uint8_t bitmap[26113];
-	return RECOIL_DecodePphFrame(self, filename, "ODD", "odd", bitmap, content, 0) && RECOIL_DecodePphFrame(self, filename, "EVE", "eve", bitmap, content, height) && RECOIL_ApplyBlend(self);
+	return RECOIL_DecodePphFrame(self, filename, "ODD", "odd", bitmap, content, 0) && RECOIL_DecodePphFrame(self, filename, "EVE", "eve", bitmap, content, 1) && RECOIL_ApplyBlend(self);
 }
 
 static bool RECOIL_DecodeZx81(RECOIL *self, uint8_t const *screen)
@@ -9012,8 +9382,8 @@ static bool RECOIL_DecodeZx81(RECOIL *self, uint8_t const *screen)
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 256; x++) {
 			int c = screen[y >> 3 << 5 | x >> 3];
-			int b = font[(c & 63) << 3 | (y & 7)] >> (~x & 7) & 1;
-			self->pixels[(y << 8) + x] = b == c >> 7 ? 16777215 : 0;
+			int b = font[(c & 0x3f) << 3 | (y & 7)] >> (~x & 7) & 1;
+			self->pixels[(y << 8) + x] = b == c >> 7 ? 0xffffff : 0;
 		}
 	}
 	return true;
@@ -9025,7 +9395,7 @@ static bool RECOIL_DecodeZx81Raw(RECOIL *self, uint8_t const *content, int conte
 		return false;
 	uint8_t screen[768];
 	for (int y = 0; y < 24; y++) {
-		if (content[y * 33 + 32] != 118)
+		if (content[y * 33 + 32] != 0x76)
 			return false;
 		memcpy(screen + y * 32, content + y * 33, 32);
 	}
@@ -9056,17 +9426,17 @@ static bool RECOIL_DecodeP(RECOIL *self, uint8_t const *content, int contentLeng
 	return PInterpreter_Run(&interp) && RECOIL_DecodeZx81(self, interp.screen);
 }
 
-static int RECOIL_GetZxColor(int c)
+static int RECOIL_GetZxPaletteColor(int c)
 {
-	return (c >> 1 & 1) * 16711680 | (c >> 2 & 1) * 65280 | (c & 1) * 255;
+	return (c >> 1 & 1) * 0xff0000 | (c >> 2 & 1) * 0xff00 | (c & 1) * 0xff;
 }
 
 static void RECOIL_SetZxPalette(RECOIL *self)
 {
 	for (int i = 0; i < 64; i++) {
-		int rgb = RECOIL_GetZxColor(i);
-		if ((i & 16) == 0)
-			rgb &= 13487565;
+		int rgb = RECOIL_GetZxPaletteColor(i);
+		if ((i & 0x10) == 0)
+			rgb &= 0xcdcdcd;
 		self->contentPalette[i] = rgb;
 	}
 }
@@ -9086,19 +9456,24 @@ static void RECOIL_SetZx(RECOIL *self, RECOILResolution resolution, int frames)
 
 static int RECOIL_GetG3R3B2Color(int c)
 {
-	return (c & 28) * 73 >> 3 << 16 | (c >> 5) * 73 >> 1 << 8 | (c & 3) * 85;
+	return (c & 0x1c) * 0x49 >> 3 << 16 | (c >> 5) * 0x49 >> 1 << 8 | (c & 3) * 0x55;
 }
 
-static void RECOIL_SetUlaPlus(RECOIL *self, uint8_t const *content, int paletteOffset)
+static void RECOIL_SetUlaPlus(RECOIL *self, RECOILResolution resolution, uint8_t const *content, int paletteOffset, int colors)
 {
-	RECOIL_SetSize(self, 256, 192, RECOILResolution_SPECTRUM_ULA_PLUS1X1, 1);
-	for (int i = 0; i < 64; i++)
+	RECOIL_SetSize(self, 256, 192, resolution, 1);
+	for (int i = 0; i < colors; i++)
 		self->contentPalette[i] = RECOIL_GetG3R3B2Color(content[paletteOffset + i]);
+}
+
+static int RECOIL_GetZxIndex(int c, int a)
+{
+	return (a >> 2 & 0x30) | ((c & 1) == 0 ? 8 | (a >> 3 & 7) : a & 7);
 }
 
 static int RECOIL_GetZxLineOffset(int y)
 {
-	return ((y & 192) << 5) + ((y & 7) << 8) + ((y & 56) << 2);
+	return ((y & 0xc0) << 5) + ((y & 7) << 8) + ((y & 0x38) << 2);
 }
 
 static void RECOIL_DecodeZx(RECOIL *self, uint8_t const *content, int bitmapOffset, int attributesOffset, int attributesMode, int pixelsOffset)
@@ -9112,7 +9487,7 @@ static void RECOIL_DecodeZx(RECOIL *self, uint8_t const *content, int bitmapOffs
 				c = x ^ y;
 				break;
 			case -2:
-				c = content[84 + (y & 7)] >> (~x & 7);
+				c = content[0x54 + (y & 7)] >> (~x & 7);
 				break;
 			case -1:
 				c = content[y << 5 | col] >> (~x & 7);
@@ -9121,10 +9496,10 @@ static void RECOIL_DecodeZx(RECOIL *self, uint8_t const *content, int bitmapOffs
 				c = content[bitmapOffset + RECOIL_GetZxLineOffset(y) + col] >> (~x & 7);
 				break;
 			}
-			c &= 1;
 			if (attributesMode == -3) {
+				c &= 1;
 				if (c != 0)
-					c = 16777215;
+					c = 0xffffff;
 			}
 			else {
 				int a;
@@ -9133,7 +9508,7 @@ static void RECOIL_DecodeZx(RECOIL *self, uint8_t const *content, int bitmapOffs
 					if (col < 8)
 						a = attributesOffset + (y >> 3 << 4);
 					else if (col < 24)
-						a = (attributesOffset == 18688 ? 12536 : 15608) + (y << 4);
+						a = (attributesOffset == 0x4900 ? 12536 : 15608) + (y << 4);
 					else
 						a = attributesOffset + (y >> 3 << 4) - 16;
 					break;
@@ -9145,7 +9520,7 @@ static void RECOIL_DecodeZx(RECOIL *self, uint8_t const *content, int bitmapOffs
 					break;
 				}
 				a = content[a + col];
-				c = self->contentPalette[(a >> 2 & 48) | (c == 0 ? 8 | (a >> 3 & 7) : a & 7)];
+				c = self->contentPalette[RECOIL_GetZxIndex(c, a)];
 			}
 			self->pixels[pixelsOffset + (y << 8) + x] = c;
 		}
@@ -9154,12 +9529,12 @@ static void RECOIL_DecodeZx(RECOIL *self, uint8_t const *content, int bitmapOffs
 
 static void RECOIL_DecodeTimexHires(RECOIL *self, uint8_t const *content, int contentOffset, int pixelsOffset)
 {
-	int inkColor = RECOIL_GetZxColor(content[contentOffset + 12288] >> 3);
+	int inkColor = RECOIL_GetZxPaletteColor(content[contentOffset + 0x3000] >> 3);
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 512; x++) {
 			int c = content[contentOffset + (x & 8) * 768 + RECOIL_GetZxLineOffset(y) + (x >> 4)] >> (~x & 7) & 1;
 			int offset = pixelsOffset + (y << 10) + x;
-			self->pixels[offset + 512] = self->pixels[offset] = c == 0 ? inkColor ^ 16777215 : inkColor;
+			self->pixels[offset + 512] = self->pixels[offset] = c == 0 ? inkColor ^ 0xffffff : inkColor;
 		}
 	}
 }
@@ -9170,7 +9545,7 @@ static bool RECOIL_DecodeHrg(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 512, 384, RECOILResolution_TIMEX1X2, 2);
 	RECOIL_DecodeTimexHires(self, content, 0, 0);
-	RECOIL_DecodeTimexHires(self, content, 12289, 196608);
+	RECOIL_DecodeTimexHires(self, content, 0x3001, 196608);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -9179,7 +9554,7 @@ static bool RECOIL_DecodeZxIfl(RECOIL *self, uint8_t const *content, int content
 	if (contentLength != 9216)
 		return false;
 	RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 1);
-	RECOIL_DecodeZx(self, content, 0, 6144, 1, 0);
+	RECOIL_DecodeZx(self, content, 0, 0x1800, 1, 0);
 	return true;
 }
 
@@ -9188,17 +9563,53 @@ static bool RECOIL_DecodeMcMlt(RECOIL *self, uint8_t const *content, int content
 	if (contentLength != 12288)
 		return false;
 	RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 1);
-	RECOIL_DecodeZx(self, content, bitmapOffset, 6144, 0, 0);
+	RECOIL_DecodeZx(self, content, bitmapOffset, 0x1800, 0, 0);
 	return true;
 }
 
-static bool RECOIL_DecodeZxImg(RECOIL *self, uint8_t const *content, int contentLength)
+static bool RECOIL_DecodeThc(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 13824)
+	if (contentLength != 12288)
 		return false;
+	RECOIL_SetZx(self, RECOILResolution_TIMEX1X1, 1);
+	RECOIL_DecodeZx(self, content, 0, 0x1800, -1, 0);
+	return true;
+}
+
+static bool RECOIL_DecodeThr(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 12289)
+		return false;
+	RECOIL_SetSize(self, 512, 384, RECOILResolution_TIMEX1X2, 1);
+	RECOIL_DecodeTimexHires(self, content, 0, 0);
+	return true;
+}
+
+static bool RECOIL_DecodeTcu(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 12352)
+		return false;
+	RECOIL_SetUlaPlus(self, RECOILResolution_SPECTRUM_ULA_PLUS1X1, content, 0x3000, 64);
+	RECOIL_DecodeZx(self, content, 0, 0x1800, -1, 0);
+	return true;
+}
+
+static bool RECOIL_DecodeGsc(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	int contentOffset;
+	switch (contentLength) {
+	case 13824:
+		contentOffset = 0;
+		break;
+	case 13952:
+		contentOffset = 128;
+		break;
+	default:
+		return false;
+	}
 	RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 2);
-	RECOIL_DecodeZx(self, content, 0, 6144, 3, 0);
-	RECOIL_DecodeZx(self, content, 6912, 13056, 3, 49152);
+	RECOIL_DecodeZx(self, content, contentOffset, contentOffset + 0x1800, 3, 0);
+	RECOIL_DecodeZx(self, content, contentOffset + 0x1b00, contentOffset + 0x3300, 3, 49152);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -9212,8 +9623,8 @@ static bool RECOIL_DecodeMg(RECOIL *self, uint8_t const *content, int contentLen
 		if (contentLength != 19456)
 			return false;
 		RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 2);
-		RECOIL_DecodeZx(self, content, 256, 18688, -2, 0);
-		RECOIL_DecodeZx(self, content, 6400, 19072, -2, 49152);
+		RECOIL_DecodeZx(self, content, 0x100, 0x4900, -2, 0);
+		RECOIL_DecodeZx(self, content, 0x1900, 0x4a80, -2, 49152);
 		return RECOIL_ApplyBlend(self);
 	case 2:
 		attributesMode = 1;
@@ -9230,8 +9641,8 @@ static bool RECOIL_DecodeMg(RECOIL *self, uint8_t const *content, int contentLen
 	if (contentLength != 12544 + (12288 >> attributesMode))
 		return false;
 	RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 2);
-	RECOIL_DecodeZx(self, content, 256, 12544, attributesMode, 0);
-	RECOIL_DecodeZx(self, content, 6400, 12544 + (6144 >> attributesMode), attributesMode, 49152);
+	RECOIL_DecodeZx(self, content, 0x100, 0x3100, attributesMode, 0);
+	RECOIL_DecodeZx(self, content, 0x1900, 0x3100 + (6144 >> attributesMode), attributesMode, 49152);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -9246,11 +9657,11 @@ static bool RECOIL_DecodeAtr(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeHlr(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 1628 || content[0] != 118 || content[1] != 175 || content[2] != 211 || content[3] != 254 || content[4] != 33 || content[5] != 0 || content[6] != 88)
+	if (contentLength != 1628 || content[0] != 0x76 || content[1] != 0xaf || content[2] != 0xd3 || content[3] != 0xfe || content[4] != 0x21 || content[5] != 0x0 || content[6] != 0x58)
 		return false;
 	RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 2);
-	RECOIL_DecodeZx(self, content, -2, 92, 3, 0);
-	RECOIL_DecodeZx(self, content, -2, 860, 3, 49152);
+	RECOIL_DecodeZx(self, content, -2, 0x5c, 3, 0);
+	RECOIL_DecodeZx(self, content, -2, 0x35c, 3, 49152);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -9263,9 +9674,9 @@ static bool RECOIL_DecodeStl(RECOIL *self, uint8_t const *content, int contentLe
 		for (int y = 0; y < 192; y++) {
 			for (int x = 0; x < 256; x++) {
 				int b = content[(y & ~3) << 4 | (x >> 2 & ~3) | f << 1 | (x >> 3 & 1)];
-				int rgb = RECOIL_GetZxColor((x & 4) == 0 ? b >> 3 : b);
-				if ((b & 64) == 0)
-					rgb &= 13487565;
+				int rgb = RECOIL_GetZxPaletteColor((x & 4) == 0 ? b >> 3 : b);
+				if ((b & 0x40) == 0)
+					rgb &= 0xcdcdcd;
 				self->pixels[((f * 192 + y) << 8) + x] = rgb;
 			}
 		}
@@ -9284,8 +9695,8 @@ static bool RECOIL_DecodeZxRgb3(RECOIL *self, uint8_t const *content, int conten
 			int offset = RECOIL_GetZxLineOffset(y) + (x >> 3);
 			int c = 0;
 			for (int frame = 0; frame < 3; frame++) {
-				if ((content[frame * 6144 + offset] >> (~x & 7) & 1) != 0)
-					c |= 255 << frameComponents[frame];
+				if ((content[frame * 0x1800 + offset] >> (~x & 7) & 1) != 0)
+					c |= 0xff << frameComponents[frame];
 			}
 			self->pixels[(y << 8) + x] = c;
 		}
@@ -9307,18 +9718,17 @@ static bool RECOIL_Decode3(RECOIL *self, uint8_t const *content, int contentLeng
 
 static bool RECOIL_DecodeZxs(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 2452 || !RECOIL_IsStringAt(content, 0, "ZX_SSCII") || content[8] != 148 || content[9] != 9 || content[10] != 0 || content[11] != 0)
+	if (contentLength != 2452 || !RECOIL_IsStringAt(content, 0, "ZX_SSCII") || content[8] != 0x94 || content[9] != 9 || content[10] != 0 || content[11] != 0)
 		return false;
 	RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 1);
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 256; x++) {
 			int offset = (x & ~7) * 3 + (y >> 3);
-			int c = content[908 + offset];
-			if (c >= 112)
+			int c = content[0x38c + offset];
+			if (c >= 0x70)
 				return false;
-			c = content[12 + (c << 3) + (y & 7)] >> (~x & 7) & 1;
-			int a = content[1676 + offset];
-			self->pixels[(y << 8) + x] = self->contentPalette[(a >> 2 & 48) | (c == 0 ? 8 | (a >> 3 & 7) : a & 7)];
+			c = content[12 + (c << 3) + (y & 7)] >> (~x & 7);
+			self->pixels[(y << 8) + x] = self->contentPalette[RECOIL_GetZxIndex(c, content[0x68c + offset])];
 		}
 	}
 	return true;
@@ -9337,9 +9747,8 @@ static bool RECOIL_DecodeSev(RECOIL *self, uint8_t const *content, int contentLe
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) {
 			int offset = 14 + ((y >> 3) * columns + (x >> 3)) * 9;
-			int c = content[offset + (y & 7)] >> (~x & 7) & 1;
-			int a = content[offset + 8];
-			self->pixels[y * width + x] = self->contentPalette[(a >> 2 & 48) | (c == 0 ? 8 | (a >> 3 & 7) : a & 7)];
+			int c = content[offset + (y & 7)] >> (~x & 7);
+			self->pixels[y * width + x] = self->contentPalette[RECOIL_GetZxIndex(c, content[offset + 8])];
 		}
 	}
 	return true;
@@ -9395,7 +9804,7 @@ static bool RECOIL_DecodeChx(RECOIL *self, uint8_t const *content, int contentLe
 			int tile = rowTile + column / maxColumns;
 			column %= maxColumns;
 			int c = ~x ^ y;
-			int a = 56;
+			int a = 0x38;
 			int offset = RECOIL_GetChxTileOffset(content, tile);
 			if (offset > 0) {
 				int columns = content[offset + 1];
@@ -9407,7 +9816,7 @@ static bool RECOIL_DecodeChx(RECOIL *self, uint8_t const *content, int contentLe
 						a = content[offset + 8];
 				}
 			}
-			self->pixels[y * width + x] = self->contentPalette[(a >> 2 & 48) | ((c & 1) == 0 ? 8 | (a >> 3 & 7) : a & 7)];
+			self->pixels[y * width + x] = self->contentPalette[RECOIL_GetZxIndex(c, a)];
 		}
 	}
 	return true;
@@ -9496,7 +9905,7 @@ static bool RECOIL_DecodeZxp(RECOIL *self, uint8_t const *content, int contentLe
 					return false;
 				a = Stream_ReadHexByte(&s.base);
 			}
-			self->pixels[y * width + x] = self->contentPalette[(a >> 2 & 48) | (content[bitmapOffset++] != '1' ? 8 | (a >> 3 & 7) : a & 7)];
+			self->pixels[y * width + x] = self->contentPalette[(a >> 2 & 0x30) | (content[bitmapOffset++] != '1' ? 8 | (a >> 3 & 7) : a & 7)];
 		}
 		if (content[bitmapOffset] == '\r')
 			bitmapOffset++;
@@ -9511,10 +9920,10 @@ static bool RECOIL_DecodeBsc(RECOIL *self, uint8_t const *content, int contentLe
 	int borderOffset;
 	switch (contentLength) {
 	case 11136:
-		borderOffset = 6912;
+		borderOffset = 0x1b00;
 		break;
 	case 11904:
-		borderOffset = 7680;
+		borderOffset = 0x1e00;
 		break;
 	default:
 		return false;
@@ -9526,15 +9935,15 @@ static bool RECOIL_DecodeBsc(RECOIL *self, uint8_t const *content, int contentLe
 			if (y >= 64 && y < 256 && x >= 64 && x < 320) {
 				int bY = y - 64;
 				int col = (x >> 3) - 8;
-				int a = 6144 + (bY >> 3 << 5) + col;
+				int a = 0x1800 + (bY >> 3 << 5) + col;
 				if (contentLength == 11904 && (bY & 4) != 0)
-					a += 768;
+					a += 0x300;
 				c = a = content[a];
 				if ((content[RECOIL_GetZxLineOffset(bY) + col] >> (~x & 7) & 1) == 0)
 					c >>= 3;
-				c = RECOIL_GetZxColor(c);
-				if ((a & 64) == 0)
-					c &= 13487565;
+				c = RECOIL_GetZxPaletteColor(c);
+				if ((a & 0x40) == 0)
+					c &= 0xcdcdcd;
 			}
 			else if ((x & 7) == 0) {
 				c = content[borderOffset];
@@ -9542,7 +9951,7 @@ static bool RECOIL_DecodeBsc(RECOIL *self, uint8_t const *content, int contentLe
 					borderOffset++;
 					c >>= 3;
 				}
-				c = RECOIL_GetZxColor(c) & 13487565;
+				c = RECOIL_GetZxPaletteColor(c) & 0xcdcdcd;
 			}
 			self->pixels[y * 384 + x] = c;
 		}
@@ -9579,9 +9988,9 @@ static bool RECOIL_DecodeChrd(RECOIL *self, uint8_t const *content, int contentL
 				for (int y = 0; y < 8; y++) {
 					for (int x = 0; x < 8; x++) {
 						int c = content[contentOffset + y] >> (7 - x) & 1;
-						c = RECOIL_GetZxColor(c == 0 ? a >> 3 : a);
-						if ((a & 64) == 0)
-							c &= 13487565;
+						c = RECOIL_GetZxPaletteColor(c == 0 ? a >> 3 : a);
+						if ((a & 0x40) == 0)
+							c &= 0xcdcdcd;
 						self->pixels[(((((frame * rows + row) << 3) + y) * columns + column) << 3) + x] = c;
 					}
 				}
@@ -9597,13 +10006,13 @@ static bool RECOIL_DecodeChrd(RECOIL *self, uint8_t const *content, int contentL
 static int RECOIL_GetBspBitmapPixel(uint8_t const *content, int bitmapOffset, int x, int y)
 {
 	int col = x >> 3;
-	int a = content[bitmapOffset + 6144 + (y >> 3 << 5) + col];
+	int a = content[bitmapOffset + 0x1800 + (y >> 3 << 5) + col];
 	int c = a;
 	if ((content[bitmapOffset + RECOIL_GetZxLineOffset(y) + col] >> (~x & 7) & 1) == 0)
 		c >>= 3;
-	c = RECOIL_GetZxColor(c);
-	if ((a & 64) == 0)
-		c &= 13487565;
+	c = RECOIL_GetZxPaletteColor(c);
+	if ((a & 0x40) == 0)
+		c &= 0xcdcdcd;
 	return c;
 }
 
@@ -9624,7 +10033,7 @@ static bool RECOIL_DecodeBspFrame(RECOIL *self, int pixelsOffset, uint8_t const 
 					if (borderOffset >= contentLength)
 						return false;
 					b = content[borderOffset++];
-					c = RECOIL_GetZxColor(b) & 13487565;
+					c = RECOIL_GetZxPaletteColor(b) & 0xcdcdcd;
 					b >>= 3;
 					switch (b) {
 					case 0:
@@ -9654,19 +10063,31 @@ static bool RECOIL_DecodeBsp(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength < 6982)
 		return false;
-	if ((content[3] & 64) == 0) {
-		if (content[3] < 128) {
+	if ((content[3] & 0x40) == 0) {
+		if (content[3] < 0x80) {
 			RECOIL_SetSize(self, 256, 192, RECOILResolution_SPECTRUM1X1, 1);
-			return RECOIL_DecodeBspFrame(self, 0, content, contentLength, 70, -1);
+			return RECOIL_DecodeBspFrame(self, 0, content, contentLength, 0x46, -1);
 		}
-		return contentLength == 13894 && RECOIL_SetSize(self, 256, 192, RECOILResolution_SPECTRUM1X1, 2) && RECOIL_DecodeBspFrame(self, 0, content, contentLength, 70, -1) && RECOIL_DecodeBspFrame(self, 49152, content, contentLength, 6982, -1) && RECOIL_ApplyBlend(self);
+		return contentLength == 13894 && RECOIL_SetSize(self, 256, 192, RECOILResolution_SPECTRUM1X1, 2) && RECOIL_DecodeBspFrame(self, 0, content, contentLength, 0x46, -1) && RECOIL_DecodeBspFrame(self, 49152, content, contentLength, 0x1b46, -1) && RECOIL_ApplyBlend(self);
 	}
-	if (content[3] < 128) {
+	if (content[3] < 0x80) {
 		RECOIL_SetSize(self, 384, 304, RECOILResolution_SPECTRUM1X1, 1);
-		return RECOIL_DecodeBspFrame(self, 0, content, contentLength, 70, 6982);
+		return RECOIL_DecodeBspFrame(self, 0, content, contentLength, 0x46, 0x1b46);
 	}
 	RECOIL_SetSize(self, 384, 304, RECOILResolution_SPECTRUM1X1, 2);
-	return RECOIL_DecodeBspFrame(self, 0, content, contentLength, 72, 13896) && RECOIL_DecodeBspFrame(self, 116736, content, contentLength, 6984, content[70] | content[71] << 8) && RECOIL_ApplyBlend(self);
+	return RECOIL_DecodeBspFrame(self, 0, content, contentLength, 0x48, 0x3648) && RECOIL_DecodeBspFrame(self, 116736, content, contentLength, 0x1b48, content[0x46] | content[0x47] << 8) && RECOIL_ApplyBlend(self);
+}
+
+static bool RECOIL_DecodeRad(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 6160)
+		return false;
+	RECOIL_SetUlaPlus(self, RECOILResolution_ZX_UNO2X2, content, 0x1800, 16);
+	for (int y = 0; y < 192; y++) {
+		for (int x = 0; x < 256; x++)
+			self->pixels[(y << 8) + x] = self->contentPalette[RECOIL_GetNibble(content, y >> 1 << 6, x >> 1)];
+	}
+	return true;
 }
 
 static bool RECOIL_DecodeNxi(RECOIL *self, uint8_t const *content, int contentLength)
@@ -9675,7 +10096,7 @@ static bool RECOIL_DecodeNxi(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	for (int i = 0; i < 256; i++) {
 		int c = content[i << 1];
-		self->contentPalette[i] = (c >> 5) * 73 >> 1 << 16 | (c >> 2 & 7) * 73 >> 1 << 8 | ((c & 3) << 1 | (content[(i << 1) + 1] & 1)) * 73 >> 1;
+		self->contentPalette[i] = (c >> 5) * 0x49 >> 1 << 16 | (c >> 2 & 7) * 0x49 >> 1 << 8 | ((c & 3) << 1 | (content[(i << 1) + 1] & 1)) * 0x49 >> 1;
 	}
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_SPECTRUM_NEXT1X1, 1);
 	RECOIL_DecodeBytes(self, content, 512);
@@ -9684,7 +10105,7 @@ static bool RECOIL_DecodeNxi(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeProfiGrf(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 30848 || content[0] != 0 || content[1] != 2 || content[2] != 240 || content[3] != 0 || content[4] != 4 || content[5] != 0 || content[6] != 128 || content[7] != 0 || content[8] != 1 || content[9] != 19)
+	if (contentLength != 30848 || content[0] != 0 || content[1] != 2 || content[2] != 0xf0 || content[3] != 0 || content[4] != 4 || content[5] != 0 || content[6] != 0x80 || content[7] != 0 || content[8] != 1 || content[9] != 0x13)
 		return false;
 	RECOIL_SetSize(self, 512, 480, RECOILResolution_SPECTRUM_PROFI1X2, 1);
 	for (int c = 0; c < 16; c++)
@@ -9702,7 +10123,7 @@ static bool RECOIL_DecodeProfiGrf(RECOIL *self, uint8_t const *content, int cont
 
 static bool RECOIL_DecodeSxg(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 19 || content[0] != 127 || content[1] != 'S' || content[2] != 'X' || content[3] != 'G' || content[6] != 0)
+	if (contentLength < 19 || content[0] != 0x7f || content[1] != 'S' || content[2] != 'X' || content[3] != 'G' || content[6] != 0)
 		return false;
 	int width = content[8] | content[9] << 8;
 	int height = content[10] | content[11] << 8;
@@ -9718,10 +10139,10 @@ static bool RECOIL_DecodeSxg(RECOIL *self, uint8_t const *content, int contentLe
 	for (int i = 0; i < colors; i++) {
 		int offset = paletteOffset + (i << 1);
 		int c = content[offset] | content[offset + 1] << 8;
-		if (c < 32768) {
+		if (c < 0x8000) {
 			int r = c >> 10;
-			int g = c >> 5 & 31;
-			int b = c & 31;
+			int g = c >> 5 & 0x1f;
+			int b = c & 0x1f;
 			if (r > 24 || g > 24 || b > 24)
 				return false;
 			c = r * 255 / 24 << 16 | g * 255 / 24 << 8 | b * 255 / 24;
@@ -9747,24 +10168,182 @@ static bool RECOIL_DecodeSxg(RECOIL *self, uint8_t const *content, int contentLe
 	}
 }
 
+static bool RECOIL_DecodeSkl(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 13825)
+		return false;
+	RECOIL_SetZxSize(self, 256, 192, RECOILResolution_ELEMENT_ZX1X1, 1);
+	RECOIL_DecodeZx(self, content, 0x1b00, 13056, 3, 0);
+	int key = content[0x3600];
+	for (int y = 0; y < 192; y++) {
+		for (int x = 0; x < 256; x++) {
+			int bitmapOffset = RECOIL_GetZxLineOffset(y) + (x >> 3);
+			int attributesOffset = 0x1800 + (y >> 3 << 5) + (x >> 3);
+			int c = content[0x1b00 + bitmapOffset] >> (~x & 7);
+			c = RECOIL_GetZxIndex(c, content[0x1b00 + attributesOffset]);
+			if ((c & 0x17) == key || ((c | key) & 7) == 0) {
+				c = content[bitmapOffset] >> (~x & 7);
+				c = RECOIL_GetZxIndex(c, content[attributesOffset]);
+			}
+			self->pixels[(y << 8) + x] = self->contentPalette[c];
+		}
+	}
+	return true;
+}
+
+static void RECOIL_DecodeHrcScreen(RECOIL *self, uint8_t const *content, int contentOffset, int yOffset, int key)
+{
+	for (int y = 0; y < 192; y++) {
+		for (int x = 0; x < 512; x++) {
+			int bitmapOffset = contentOffset + (y << 6) + (x >> 3);
+			int attributeOffset = contentOffset + 0x3000 + (y >> 2 << 6) + (x >> 3);
+			int c = RECOIL_GetZxIndex(content[bitmapOffset] >> (~x & 7), content[attributeOffset]);
+			if ((c & 0x17) == key || ((c | key) & 7) == 0)
+				c = RECOIL_GetZxIndex(content[bitmapOffset - 0x3c00] >> (~x & 7), content[attributeOffset - 0x3c00]);
+			RECOIL_SetScaledPixel(self, x, yOffset + y, self->contentPalette[c]);
+		}
+	}
+}
+
+static bool RECOIL_DecodeHrc(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 15360)
+		return false;
+	RECOIL_SetZxSize(self, 512, 384, RECOILResolution_ELEMENT_ZX1X2, 1);
+	RECOIL_DecodeHrcScreen(self, content, 0, 0, -1);
+	return true;
+}
+
+static bool RECOIL_DecodeHkl(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 30721 || content[0x7800] > 15)
+		return false;
+	RECOIL_SetZxSize(self, 512, 384, RECOILResolution_ELEMENT_ZX1X2, 1);
+	RECOIL_DecodeHrcScreen(self, content, 0x3c00, 0, content[0x7800]);
+	return true;
+}
+
+static bool RECOIL_DecodeHgs(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 30720)
+		return false;
+	RECOIL_SetZxSize(self, 512, 384, RECOILResolution_ELEMENT_ZX1X2, 2);
+	RECOIL_DecodeHrcScreen(self, content, 0, 0, -1);
+	RECOIL_DecodeHrcScreen(self, content, 0x3c00, 192, -1);
+	return RECOIL_ApplyBlend(self);
+}
+
+static void RECOIL_SetElementZxPalette(RECOIL *self, uint8_t const *content, int paletteOffset, int colors, int c)
+{
+	for (; c < colors; c++)
+		self->contentPalette[c] = RECOIL_GetB8G8R8Color(content, paletteOffset + c * 3);
+}
+
+static void RECOIL_DecodeHrxScreen(RECOIL *self, uint8_t const *content, int contentOffset, int key)
+{
+	RECOIL_SetSize(self, 512, 384, RECOILResolution_ELEMENT_ZX1X2, 1);
+	RECOIL_SetElementZxPalette(self, content, contentOffset + 0x3c00, 32, 0);
+	for (int y = 0; y < 192; y++) {
+		for (int x = 0; x < 512; x++) {
+			int attributeOffset = 0x3000 + (y >> 2 << 6) + (x >> 3);
+			int bitmapOffset = (y << 6) + (x >> 3);
+			int a = content[contentOffset + attributeOffset];
+			int c = (content[contentOffset + bitmapOffset] >> (~x & 7) & 1) == 0 ? 16 + (a >> 4) : a & 0xf;
+			if (c == key) {
+				a = content[attributeOffset];
+				c = (content[bitmapOffset] >> (~x & 7) & 1) == 0 ? 48 + (a >> 4) : 32 + (a & 0xf);
+			}
+			RECOIL_SetScaledPixel(self, x, y, self->contentPalette[c]);
+		}
+	}
+}
+
+static bool RECOIL_DecodeHrx(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 15456)
+		return false;
+	RECOIL_DecodeHrxScreen(self, content, 0, -1);
+	return true;
+}
+
+static bool RECOIL_DecodeXkl(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 30913)
+		return false;
+	RECOIL_SetElementZxPalette(self, content, 15264, 64, 32);
+	RECOIL_DecodeHrxScreen(self, content, 0x3c60, content[0x78c0]);
+	return true;
+}
+
+static bool RECOIL_DecodeHgfx(RECOIL *self, uint8_t const *content, int contentLength, int width, int ultra)
+{
+	int bitplaneLength = width * 24 << ultra;
+	int bitplanes = contentLength / bitplaneLength;
+	if (bitplanes < 1 || bitplanes > 8 >> ultra)
+		return false;
+	int paletteOffset = bitplanes * bitplaneLength;
+	int colors = 1 << bitplanes;
+	if (paletteOffset + colors * 3 != contentLength)
+		return false;
+	RECOIL_SetElementZxPalette(self, content, paletteOffset, colors, 0);
+	return RECOIL_DecodeAmigaPlanar(self, content, 0, width, 192 << ultra, width == 512 && ultra == 0 ? RECOILResolution_ELEMENT_ZX1X2 : RECOILResolution_ELEMENT_ZX1X1, bitplanes, self->contentPalette);
+}
+
+static bool RECOIL_Decode546(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 98292 || !RECOIL_SetSize(self, 720, 546, RECOILResolution_ELEMENT_ZX1X1, 1))
+		return false;
+	RECOIL_SetElementZxPalette(self, content, 0x17fe8, 4, 0);
+	for (int i = 0; i < 393120; i++)
+		self->pixels[i] = self->contentPalette[content[i >> 2] >> ((~i & 3) << 1) & 3];
+	return true;
+}
+
+static bool RECOIL_DecodeElementZxHam(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	int width;
+	switch (contentLength) {
+	case 49344:
+		width = 256;
+		RECOIL_SetSize(self, 256, 192, RECOILResolution_ELEMENT_ZX1X1, 1);
+		break;
+	case 98496:
+		width = 512;
+		RECOIL_SetSize(self, 512, 384, RECOILResolution_ELEMENT_ZX1X2, 1);
+		break;
+	default:
+		return false;
+	}
+	RECOIL_SetElementZxPalette(self, content, contentLength - 192, 64, 0);
+	for (int y = 0; y < 192; y++) {
+		int rgb = self->contentPalette[0];
+		for (int x = 0; x < width; x++) {
+			int c = RECOIL_GetBitplanePixel(content, (y * width + x) >> 3, x, 8, width * 24);
+			rgb = RECOIL_DecodeHamPixel(self, rgb, c, 6);
+			RECOIL_SetScaledPixel(self, x, y, rgb);
+		}
+	}
+	return true;
+}
+
 static void RECOIL_SetMsx1Palette(RECOIL *self)
 {
-	self->contentPalette[0] = 2048;
-	self->contentPalette[1] = 1024;
-	self->contentPalette[2] = 3849027;
-	self->contentPalette[3] = 7394167;
-	self->contentPalette[4] = 5528023;
-	self->contentPalette[5] = 8092648;
-	self->contentPalette[6] = 11756363;
-	self->contentPalette[7] = 6414311;
-	self->contentPalette[8] = 13920851;
-	self->contentPalette[9] = 16289399;
-	self->contentPalette[10] = 13092697;
-	self->contentPalette[11] = 14275713;
-	self->contentPalette[12] = 3581243;
-	self->contentPalette[13] = 11561902;
-	self->contentPalette[14] = 13095109;
-	self->contentPalette[15] = 16449528;
+	self->contentPalette[0] = 0x800;
+	self->contentPalette[1] = 0x400;
+	self->contentPalette[2] = 0x3abb43;
+	self->contentPalette[3] = 0x70d377;
+	self->contentPalette[4] = 0x5459d7;
+	self->contentPalette[5] = 0x7b7be8;
+	self->contentPalette[6] = 0xb3634b;
+	self->contentPalette[7] = 0x61dfe7;
+	self->contentPalette[8] = 0xd46a53;
+	self->contentPalette[9] = 0xf88e77;
+	self->contentPalette[10] = 0xc7c759;
+	self->contentPalette[11] = 0xd9d481;
+	self->contentPalette[12] = 0x36a53b;
+	self->contentPalette[13] = 0xb06bae;
+	self->contentPalette[14] = 0xc7d0c5;
+	self->contentPalette[15] = 0xfafff8;
 }
 
 static int RECOIL_GetMsxHeader(uint8_t const *content)
@@ -9780,7 +10359,7 @@ static bool RECOIL_IsMsxPalette(uint8_t const *content, int contentOffset)
 	for (int i = 0; i < 16; i++) {
 		int rb = content[contentOffset + (i << 1)];
 		int g = content[contentOffset + (i << 1) + 1];
-		if ((rb & 136) != 0 || (g & 248) != 0)
+		if ((rb & 0x88) != 0 || (g & 0xf8) != 0)
 			return false;
 		ored |= rb | g;
 	}
@@ -9792,8 +10371,8 @@ static void RECOIL_SetMsxPalette(RECOIL *self, uint8_t const *content, int conte
 	for (int i = 0; i < colors; i++) {
 		int rb = content[contentOffset + (i << 1)];
 		int g = content[contentOffset + (i << 1) + 1];
-		int rgb = (rb & 112) << 12 | (rb & 7) | (g & 7) << 8;
-		self->contentPalette[i] = rgb << 5 | rgb << 2 | (rgb >> 1 & 197379);
+		int rgb = (rb & 0x70) << 12 | (rb & 7) | (g & 7) << 8;
+		self->contentPalette[i] = rgb << 5 | rgb << 2 | (rgb >> 1 & 0x30303);
 	}
 }
 
@@ -9809,18 +10388,18 @@ static void RECOIL_DecodeSc2Sc4(RECOIL *self, uint8_t const *content, int conten
 {
 	RECOIL_SetSize(self, 256, 192, resolution, 1);
 	for (int y = 0; y < 192; y++) {
-		int fontOffset = contentOffset + ((y & 192) << 5) + (y & 7);
+		int fontOffset = contentOffset + ((y & 0xc0) << 5) + (y & 7);
 		for (int x = 0; x < 256; x++) {
-			int b = fontOffset + (content[contentOffset + 6144 + ((y & ~7) << 2) + (x >> 3)] << 3);
-			int c = content[8192 + b];
-			self->pixels[(y << 8) + x] = self->contentPalette[(content[b] >> (~x & 7) & 1) == 0 ? c & 15 : c >> 4];
+			int b = fontOffset + (content[contentOffset + 0x1800 + ((y & ~7) << 2) + (x >> 3)] << 3);
+			int c = content[0x2000 + b];
+			self->pixels[(y << 8) + x] = self->contentPalette[(content[b] >> (~x & 7) & 1) == 0 ? c & 0xf : c >> 4];
 		}
 	}
 }
 
 static void RECOIL_DecodeMsxSprites(RECOIL *self, uint8_t const *content, int mode, int attributesOffset, int patternsOffset)
 {
-	int height = mode <= 4 ? 192 : 212;
+	int height = FuInt_Min(mode <= 4 ? 192 : 212, mode >> 1 == 3 ? self->height >> 1 : self->height);
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < 256; x++) {
 			int color = 0;
@@ -9831,13 +10410,13 @@ static void RECOIL_DecodeMsxSprites(RECOIL *self, uint8_t const *content, int mo
 				int spriteY = content[attributeOffset];
 				if (spriteY == (mode >= 4 ? 216 : 208))
 					break;
-				int row = (y - spriteY - 1) & 255;
+				int row = (y - spriteY - 1) & 0xff;
 				if (row >= 16)
 					continue;
 				if (--spritesPerLine < 0)
 					break;
-				int c = content[mode >= 4 ? attributesOffset - 512 + (sprite << 4) + row : attributeOffset + 3];
-				if (mode < 4 || (c & 64) == 0) {
+				int c = content[mode >= 4 ? attributesOffset - 0x200 + (sprite << 4) + row : attributeOffset + 3];
+				if (mode < 4 || (c & 0x40) == 0) {
 					if (color != 0)
 						break;
 					enableOr = true;
@@ -9845,16 +10424,16 @@ static void RECOIL_DecodeMsxSprites(RECOIL *self, uint8_t const *content, int mo
 				else if (!enableOr)
 					continue;
 				int column = x - content[attributeOffset + 1];
-				if (c >= 128)
+				if (c >= 0x80)
 					column += 32;
 				if (column < 0 || column >= 16)
 					continue;
-				int pattern = patternsOffset + ((content[attributeOffset + 2] & 252) << 3) + row;
+				int pattern = patternsOffset + ((content[attributeOffset + 2] & 0xfc) << 3) + row;
 				if ((content[pattern + ((column & 8) << 1)] >> (~column & 7) & 1) == 0)
 					continue;
 				color |= c;
 				if (mode >= 4)
-					color |= 16;
+					color |= 0x10;
 			}
 			if (color != 0) {
 				int offset;
@@ -9866,10 +10445,10 @@ static void RECOIL_DecodeMsxSprites(RECOIL *self, uint8_t const *content, int mo
 					break;
 				case 7:
 					offset = (y << 10) + (x << 1);
-					self->pixels[offset + 513] = self->pixels[offset + 512] = self->pixels[offset + 1] = self->pixels[offset] = self->contentPalette[color & 15];
+					self->pixels[offset + 513] = self->pixels[offset + 512] = self->pixels[offset + 1] = self->pixels[offset] = self->contentPalette[color & 0xf];
 					break;
 				default:
-					self->pixels[(y << 8) + x] = self->contentPalette[color & 15];
+					self->pixels[(y << 8) + x] = self->contentPalette[color & 0xf];
 					break;
 				}
 			}
@@ -9879,10 +10458,10 @@ static void RECOIL_DecodeMsxSprites(RECOIL *self, uint8_t const *content, int mo
 
 static bool RECOIL_DecodeSc2(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 14343 || content[0] != 254 || RECOIL_GetMsxHeader(content) < 14335)
+	if (contentLength < 14343 || content[0] != 0xfe || RECOIL_GetMsxHeader(content) < 0x37ff)
 		return false;
-	if (RECOIL_IsMsxPalette(content, 7047)) {
-		RECOIL_SetMsxPalette(self, content, 7047, 16);
+	if (RECOIL_IsMsxPalette(content, 0x1b87)) {
+		RECOIL_SetMsxPalette(self, content, 0x1b87, 16);
 		RECOIL_DecodeSc2Sc4(self, content, 7, RECOILResolution_MSX21X1);
 	}
 	else {
@@ -9890,7 +10469,7 @@ static bool RECOIL_DecodeSc2(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_DecodeSc2Sc4(self, content, 7, RECOILResolution_MSX11X1);
 	}
 	if (contentLength == 16391)
-		RECOIL_DecodeMsxSprites(self, content, 2, 6919, 14343);
+		RECOIL_DecodeMsxSprites(self, content, 2, 0x1b07, 0x3807);
 	return true;
 }
 
@@ -9899,8 +10478,8 @@ static void RECOIL_DecodeSc3Screen(RECOIL *self, uint8_t const *content, int con
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_MSX14X4, 1);
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 256; x++) {
-			int c = isLong ? content[2055 + ((y & ~7) << 2) + (x >> 3)] : (y & 224) + (x >> 3);
-			c = content[contentOffset + (c << 3) + (y >> 2 & 7)] >> (~x & 4) & 15;
+			int c = isLong ? content[0x807 + ((y & ~7) << 2) + (x >> 3)] : (y & 0xe0) + (x >> 3);
+			c = content[contentOffset + (c << 3) + (y >> 2 & 7)] >> (~x & 4) & 0xf;
 			self->pixels[(y << 8) + x] = self->contentPalette[c];
 		}
 	}
@@ -9908,35 +10487,35 @@ static void RECOIL_DecodeSc3Screen(RECOIL *self, uint8_t const *content, int con
 
 static bool RECOIL_DecodeSc3(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 1543 || content[0] != 254 || RECOIL_GetMsxHeader(content) < 1535)
+	if (contentLength < 1543 || content[0] != 0xfe || RECOIL_GetMsxHeader(content) < 0x5ff)
 		return false;
-	if (contentLength >= 8263 && RECOIL_IsMsxPalette(content, 8231))
-		RECOIL_SetMsxPalette(self, content, 8231, 16);
+	if (contentLength >= 0x2047 && RECOIL_IsMsxPalette(content, 0x2027))
+		RECOIL_SetMsxPalette(self, content, 0x2027, 16);
 	else
 		RECOIL_SetMsx1Palette(self);
-	RECOIL_DecodeSc3Screen(self, content, 7, contentLength >= 2823);
+	RECOIL_DecodeSc3Screen(self, content, 7, contentLength >= 0xb07);
 	if (contentLength == 16391)
-		RECOIL_DecodeMsxSprites(self, content, 3, 6919, 14343);
+		RECOIL_DecodeMsxSprites(self, content, 3, 0x1b07, 0x3807);
 	return true;
 }
 
 static bool RECOIL_DecodeSc4(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 14343 || content[0] != 254 || RECOIL_GetMsxHeader(content) < 14335)
+	if (contentLength < 14343 || content[0] != 0xfe || RECOIL_GetMsxHeader(content) < 0x37ff)
 		return false;
-	if (RECOIL_IsMsxPalette(content, 7047))
-		RECOIL_SetMsxPalette(self, content, 7047, 16);
+	if (RECOIL_IsMsxPalette(content, 0x1b87))
+		RECOIL_SetMsxPalette(self, content, 0x1b87, 16);
 	else
 		RECOIL_SetMsxPalette(self, RECOIL_MSX2_DEFAULT_PALETTE, 0, 16);
 	RECOIL_DecodeSc2Sc4(self, content, 7, RECOILResolution_MSX21X1);
 	if (contentLength >= 16391)
-		RECOIL_DecodeMsxSprites(self, content, 4, 7687, 14343);
+		RECOIL_DecodeMsxSprites(self, content, 4, 0x1e07, 0x3807);
 	return true;
 }
 
-static int RECOIL_GetMsx128Height(const RECOIL *self, uint8_t const *content, int contentLength)
+static int RECOIL_GetMsx128Height(const RECOIL *self, uint8_t const *content, int contentLength, bool sr)
 {
-	if (contentLength < 135 || content[0] != 254)
+	if (contentLength < 135 || content[0] != 0xfe)
 		return -1;
 	int header = RECOIL_GetMsxHeader(content);
 	if (header < 127)
@@ -9944,7 +10523,9 @@ static int RECOIL_GetMsx128Height(const RECOIL *self, uint8_t const *content, in
 	int height = (header + 1) >> 7;
 	if (contentLength < 7 + (height << 7))
 		return -1;
-	return height < 212 ? height : 212;
+	if (sr && height == 256)
+		return 256;
+	return FuInt_Min(height, 212);
 }
 
 static int RECOIL_ClampU5(int x)
@@ -9959,20 +10540,20 @@ static int RECOIL_DecodeMsxYjk(const RECOIL *self, uint8_t const *content, int c
 		return self->contentPalette[y >> 1];
 	int rgb;
 	if ((x | 3) >= width) {
-		rgb = y * 65793;
+		rgb = y * 0x10101;
 	}
 	else {
 		x = contentOffset + (x & ~3);
 		int k = (content[x] & 7) | (content[x + 1] & 7) << 3;
 		int j = (content[x + 2] & 7) | (content[x + 3] & 7) << 3;
-		k -= (k & 32) << 1;
-		j -= (j & 32) << 1;
+		k -= (k & 0x20) << 1;
+		j -= (j & 0x20) << 1;
 		int r = RECOIL_ClampU5(y + j);
 		int g = RECOIL_ClampU5(y + k);
 		int b = RECOIL_ClampU5((5 * y - 2 * j - k + 2) >> 2);
 		rgb = r << 16 | g << 8 | b;
 	}
-	return rgb << 3 | (rgb >> 2 & 460551);
+	return rgb << 3 | (rgb >> 2 & 0x70707);
 }
 
 static void RECOIL_DecodeMsxScreen(RECOIL *self, uint8_t const *content, int contentOffset, uint8_t const *interlace, int height, int mode, int interlaceMask)
@@ -9987,7 +10568,7 @@ static void RECOIL_DecodeMsxScreen(RECOIL *self, uint8_t const *content, int con
 		RECOIL_SetSize(self, 256, height, mode >= 10 ? RECOILResolution_MSX2_PLUS1X1 : RECOILResolution_MSX21X1, 1);
 	for (int y = 0; y < self->height; y++) {
 		uint8_t const *screen = (y & interlaceMask) == 0 ? content : interlace;
-		int screenOffset = (y & interlaceMask) == 0 || content != interlace ? contentOffset : contentOffset + (mode <= 6 ? 27143 : 54279);
+		int screenOffset = (y & interlaceMask) == 0 || content != interlace ? contentOffset : contentOffset + (mode <= 6 ? 0x6a07 : 0xd407);
 		for (int x = 0; x < self->width; x++) {
 			int rgb = 0;
 			switch (mode) {
@@ -10020,9 +10601,9 @@ static void RECOIL_DecodeMsxScreen(RECOIL *self, uint8_t const *content, int con
 static bool RECOIL_DecodeMsxSc(RECOIL *self, const char *filename, uint8_t const *content, int contentOffset, const char *upperExt, const char *lowerExt, int height, int mode)
 {
 	if (filename != NULL) {
-		uint8_t interlace[54279];
+		uint8_t interlace[65543];
 		int interlaceLength = 7 + (height << (mode <= 6 ? 7 : 8));
-		if (RECOIL_ReadCompanionFile(self, filename, upperExt, lowerExt, interlace, interlaceLength) == interlaceLength && interlace[0] == 254 && RECOIL_GetMsxHeader(interlace) >= interlaceLength - 8) {
+		if (RECOIL_ReadCompanionFile(self, filename, upperExt, lowerExt, interlace, interlaceLength) == interlaceLength && interlace[0] == 0xfe && RECOIL_GetMsxHeader(interlace) >= interlaceLength - 8) {
 			RECOIL_DecodeMsxScreen(self, content, contentOffset, interlace, height, mode, 1);
 			return true;
 		}
@@ -10033,12 +10614,12 @@ static bool RECOIL_DecodeMsxSc(RECOIL *self, const char *filename, uint8_t const
 
 static bool RECOIL_DecodeSc5(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	int height = RECOIL_GetMsx128Height(self, content, contentLength);
+	int height = RECOIL_GetMsx128Height(self, content, contentLength, false);
 	if (height <= 0)
 		return false;
-	RECOIL_SetMsx2Palette(self, content, 30343, contentLength);
+	RECOIL_SetMsx2Palette(self, content, 0x7687, contentLength);
 	if (!RECOIL_DecodeMsxSc(self, filename, content, 7, "S15", "s15", height, 5) && contentLength == 32775)
-		RECOIL_DecodeMsxSprites(self, content, 5, 30215, 30727);
+		RECOIL_DecodeMsxSprites(self, content, 5, 0x7607, 0x7807);
 	return true;
 }
 
@@ -10050,7 +10631,7 @@ static void RECOIL_SetMsxCompanionPalette(RECOIL *self, const char *filename, co
 
 static bool RECOIL_DecodeSr5(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	int height = RECOIL_GetMsx128Height(self, content, contentLength);
+	int height = RECOIL_GetMsx128Height(self, content, contentLength, true);
 	if (height <= 0)
 		return false;
 	RECOIL_SetMsxCompanionPalette(self, filename, "PL5", "pl5");
@@ -10074,23 +10655,23 @@ static bool RECOIL_DecodeMsx6(RECOIL *self, uint8_t const *content, int contentO
 
 static void RECOIL_SetMsx6DefaultPalette(RECOIL *self)
 {
-	self->contentPalette[0] = 0;
-	self->contentPalette[1] = 2396708;
-	self->contentPalette[2] = 2415396;
-	self->contentPalette[3] = 7208813;
+	self->contentPalette[0] = 0x0;
+	self->contentPalette[1] = 0x249224;
+	self->contentPalette[2] = 0x24db24;
+	self->contentPalette[3] = 0x6dff6d;
 }
 
 static bool RECOIL_DecodeSc6(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	int height = RECOIL_GetMsx128Height(self, content, contentLength);
+	int height = RECOIL_GetMsx128Height(self, content, contentLength, false);
 	if (height <= 0)
 		return false;
 	if (contentLength >= 30351)
-		RECOIL_SetMsxPalette(self, content, 30343, 4);
+		RECOIL_SetMsxPalette(self, content, 0x7687, 4);
 	else
 		RECOIL_SetMsx6DefaultPalette(self);
 	if (!RECOIL_DecodeMsxSc(self, filename, content, 7, "S16", "s16", height, 6) && contentLength == 32775)
-		RECOIL_DecodeMsxSprites(self, content, 6, 30215, 30727);
+		RECOIL_DecodeMsxSprites(self, content, 6, 0x7607, 0x7807);
 	return true;
 }
 
@@ -10105,7 +10686,7 @@ static void RECOIL_SetMsx6Palette(RECOIL *self, const char *filename)
 
 static bool RECOIL_DecodeSr6(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	int height = RECOIL_GetMsx128Height(self, content, contentLength);
+	int height = RECOIL_GetMsx128Height(self, content, contentLength, true);
 	if (height <= 0)
 		return false;
 	RECOIL_SetSize(self, 512, height << 1, RECOILResolution_MSX21X2, 1);
@@ -10124,7 +10705,7 @@ static bool RECOIL_DecodeGl6(RECOIL *self, const char *filename, uint8_t const *
 	if (filename != NULL)
 		RECOIL_SetMsx6Palette(self, filename);
 	else {
-		self->contentPalette[0] = 16777215;
+		self->contentPalette[0] = 0xffffff;
 		self->contentPalette[1] = 0;
 		self->contentPalette[3] = self->contentPalette[2] = 0;
 	}
@@ -10136,11 +10717,11 @@ static uint8_t const *RECOIL_UnpackSr(uint8_t const *content, int contentLength,
 	if (contentLength < 7)
 		return NULL;
 	switch (content[0]) {
-	case 254:
-		if (contentLength < 54279 || RECOIL_GetMsxHeader(content) < 54271)
+	case 0xfe:
+		if (contentLength < 54279 || RECOIL_GetMsxHeader(content) < 0xd3ff)
 			return NULL;
 		return content;
-	case 253:
+	case 0xfd:
 		if (7 + RECOIL_GetMsxHeader(content) != contentLength)
 			return NULL;
 		SrStream rle;
@@ -10157,11 +10738,11 @@ static uint8_t const *RECOIL_UnpackSr(uint8_t const *content, int contentLength,
 
 static bool RECOIL_DecodeSc7(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 54279 || content[0] != 254 || RECOIL_GetMsxHeader(content) < 54271)
+	if (contentLength < 54279 || content[0] != 0xfe || RECOIL_GetMsxHeader(content) < 0xd3ff)
 		return false;
-	RECOIL_SetMsx2Palette(self, content, 64135, contentLength);
+	RECOIL_SetMsx2Palette(self, content, 0xfa87, contentLength);
 	if (!RECOIL_DecodeMsxSc(self, filename, content, 7, "S17", "s17", 212, 7) && contentLength == 64167)
-		RECOIL_DecodeMsxSprites(self, content, 7, 64007, 61447);
+		RECOIL_DecodeMsxSprites(self, content, 7, 0xfa07, 0xf007);
 	return true;
 }
 
@@ -10176,15 +10757,27 @@ static bool RECOIL_DecodeSri(RECOIL *self, const char *filename, uint8_t const *
 	return true;
 }
 
+static bool RECOIL_IsMsx256Lines(uint8_t const *content, int contentLength)
+{
+	return contentLength == 65543 && content[0] == 0xfe && RECOIL_GetMsxHeader(content) == 0xffff;
+}
+
 static bool RECOIL_DecodeSr7(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
 	uint8_t unpacked[54279] = { 0 };
-	uint8_t const *source = RECOIL_UnpackSr(content, contentLength, unpacked);
-	if (source == NULL)
-		return false;
+	int height;
+	if (RECOIL_IsMsx256Lines(content, contentLength))
+		height = 512;
+	else {
+		uint8_t const *source = RECOIL_UnpackSr(content, contentLength, unpacked);
+		if (source == NULL)
+			return false;
+		content = source;
+		height = 424;
+	}
 	RECOIL_SetMsxCompanionPalette(self, filename, "PL7", "pl7");
-	RECOIL_SetSize(self, 512, 424, RECOILResolution_MSX21X2, 1);
-	RECOIL_DecodeNibbles(self, source, 7, 256);
+	RECOIL_SetSize(self, 512, height, RECOILResolution_MSX21X2, 1);
+	RECOIL_DecodeNibbles(self, content, 7, 256);
 	return true;
 }
 
@@ -10217,23 +10810,30 @@ static void RECOIL_SetSc8Palette(RECOIL *self)
 {
 	for (int c = 0; c < 256; c++) {
 		static const uint8_t BLUES[4] = { 0, 2, 4, 7 };
-		int rgb = (c & 28) << 14 | (c & 224) << 3 | BLUES[c & 3];
-		self->contentPalette[c] = rgb << 5 | rgb << 2 | (rgb >> 1 & 197379);
+		int rgb = (c & 0x1c) << 14 | (c & 0xe0) << 3 | BLUES[c & 3];
+		self->contentPalette[c] = rgb << 5 | rgb << 2 | (rgb >> 1 & 0x30303);
 	}
 }
 
 static bool RECOIL_DecodeSc8(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
 	uint8_t unpacked[54279] = { 0 };
-	uint8_t const *source = RECOIL_UnpackSr(content, contentLength, unpacked);
-	if (source == NULL)
-		return false;
+	int height;
+	if (RECOIL_IsMsx256Lines(content, contentLength))
+		height = 256;
+	else {
+		uint8_t const *source = RECOIL_UnpackSr(content, contentLength, unpacked);
+		if (source == NULL)
+			return false;
+		content = source;
+		height = 212;
+	}
 	RECOIL_SetSc8Palette(self);
-	if (!RECOIL_DecodeMsxSc(self, filename, source, 7, "S18", "s18", 212, 8) && contentLength == 64167) {
-		static const uint8_t SPRITE_PALETTE[32] = { 0, 0, 2, 0, 48, 0, 50, 0, 0, 3, 2, 3, 48, 3, 50, 3,
-			114, 4, 7, 0, 112, 0, 119, 0, 0, 7, 7, 7, 112, 7, 119, 7 };
+	if (!RECOIL_DecodeMsxSc(self, filename, content, 7, "S18", "s18", height, 8) && contentLength == 64167 && content[0] == 0xfe) {
+		static const uint8_t SPRITE_PALETTE[32] = { 0x0, 0, 0x2, 0, 0x30, 0, 0x32, 0, 0x0, 3, 0x2, 3, 0x30, 3, 0x32, 3,
+			0x72, 4, 0x7, 0, 0x70, 0, 0x77, 0, 0x0, 7, 0x7, 7, 0x70, 7, 0x77, 7 };
 		RECOIL_SetMsxPalette(self, SPRITE_PALETTE, 0, 16);
-		RECOIL_DecodeMsxSprites(self, content, 8, 64007, 61447);
+		RECOIL_DecodeMsxSprites(self, content, 8, 0xfa07, 0xf007);
 	}
 	return true;
 }
@@ -10259,11 +10859,11 @@ static bool RECOIL_DecodePct(RECOIL *self, uint8_t const *content, int contentLe
 	int contentOffset;
 	if (RECOIL_IsStringAt(content, 18, "SCREEN")) {
 		height = 704;
-		contentOffset = 384;
+		contentOffset = 0x180;
 	}
 	else if (RECOIL_IsStringAt(content, 18, "FONT")) {
 		height = 160;
-		contentOffset = 512;
+		contentOffset = 0x200;
 	}
 	else
 		return false;
@@ -10282,7 +10882,7 @@ static bool RECOIL_DecodePct(RECOIL *self, uint8_t const *content, int contentLe
 					return false;
 			}
 			int offset = (y << 10) + x;
-			self->pixels[offset + 512] = self->pixels[offset] = (b >> ((x ^ 3) & 7) & 1) == 0 ? 16777215 : 0;
+			self->pixels[offset + 512] = self->pixels[offset] = (b >> ((x ^ 3) & 7) & 1) == 0 ? 0xffffff : 0;
 		}
 	}
 	return true;
@@ -10341,19 +10941,21 @@ static void RECOIL_DecodeMsxYjkScreen(RECOIL *self, uint8_t const *content, int 
 
 static void RECOIL_DecodeSccSca(RECOIL *self, const char *filename, uint8_t const *content, int contentLength, int height, bool usePalette)
 {
-	if (!RECOIL_DecodeMsxSc(self, filename, content, 7, usePalette ? "S1A" : "S1C", usePalette ? "s1a" : "s1c", height, usePalette ? 10 : 12) && contentLength == 64167 && content[0] == 254) {
-		RECOIL_SetMsxPalette(self, content, 64135, 16);
-		RECOIL_DecodeMsxSprites(self, content, 12, 64007, 61447);
+	if (!RECOIL_DecodeMsxSc(self, filename, content, 7, usePalette ? "S1A" : "S1C", usePalette ? "s1a" : "s1c", height, usePalette ? 10 : 12) && contentLength == 64167 && content[0] == 0xfe) {
+		RECOIL_SetMsxPalette(self, content, 0xfa87, 16);
+		RECOIL_DecodeMsxSprites(self, content, 12, 0xfa07, 0xf007);
 	}
 }
 
 static bool RECOIL_DecodeScc(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
+	uint8_t unpacked[54279] = { 0 };
 	int height;
-	if (contentLength >= 49159 && content[0] == 254 && RECOIL_GetMsxHeader(content) == 49151)
+	if (RECOIL_IsMsx256Lines(content, contentLength))
+		height = 256;
+	else if (contentLength >= 49159 && content[0] == 0xfe && RECOIL_GetMsxHeader(content) == 0xbfff)
 		height = 192;
 	else {
-		uint8_t unpacked[54279] = { 0 };
 		uint8_t const *source = RECOIL_UnpackSr(content, contentLength, unpacked);
 		if (source == NULL)
 			return false;
@@ -10366,10 +10968,18 @@ static bool RECOIL_DecodeScc(RECOIL *self, const char *filename, uint8_t const *
 
 static bool RECOIL_DecodeSca(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 64167 || content[0] != 254 || RECOIL_GetMsxHeader(content) < 54271)
+	if (contentLength < 64167 || content[0] != 0xfe || RECOIL_GetMsxHeader(content) < 0xd3ff)
 		return false;
-	RECOIL_SetMsxPalette(self, content, 64135, 16);
-	RECOIL_DecodeSccSca(self, filename, content, contentLength, 212, true);
+	int height;
+	if (RECOIL_IsMsx256Lines(content, contentLength)) {
+		RECOIL_SetMsxCompanionPalette(self, filename, "PLA", "pla");
+		height = 256;
+	}
+	else {
+		RECOIL_SetMsxPalette(self, content, 0xfa87, 16);
+		height = 212;
+	}
+	RECOIL_DecodeSccSca(self, filename, content, contentLength, height, true);
 	return true;
 }
 
@@ -10390,11 +11000,10 @@ static bool RECOIL_DecodeGlYjk(RECOIL *self, const char *filename, uint8_t const
 static bool RECOIL_SetG9bPalette(RECOIL *self, uint8_t const *content, int colors)
 {
 	for (int c = 0; c < colors; c++) {
-		int offset = 16 + c * 3;
-		int rgb = content[offset] << 16 | content[offset + 1] << 8 | content[offset + 2];
-		if ((rgb & 14737632) != 0)
+		int rgb = RECOIL_GetR8G8B8Color(content, 16 + c * 3);
+		if ((rgb & 0xe0e0e0) != 0)
 			return false;
-		self->contentPalette[c] = rgb << 3 | (rgb >> 2 & 460551);
+		self->contentPalette[c] = rgb << 3 | (rgb >> 2 & 0x70707);
 	}
 	return true;
 }
@@ -10422,21 +11031,21 @@ static void RECOIL_DecodeG9bUnpacked(RECOIL *self, uint8_t const *content, int d
 			int x = 16 + (i & ~3);
 			int v = (content[x] & 7) | (content[x + 1] & 7) << 3;
 			int u = (content[x + 2] & 7) | (content[x + 3] & 7) << 3;
-			u -= (u & 32) << 1;
-			v -= (v & 32) << 1;
+			u -= (u & 0x20) << 1;
+			v -= (v & 0x20) << 1;
 			int r = RECOIL_ClampU5(y + u);
 			int g = RECOIL_ClampU5((((5 * y - v) >> 1) - u) >> 1);
 			int b = RECOIL_ClampU5(y + v);
 			int rgb = r << 16 | g << 8 | b;
-			self->pixels[i] = rgb << 3 | (rgb >> 2 & 460551);
+			self->pixels[i] = rgb << 3 | (rgb >> 2 & 0x70707);
 		}
 		break;
 	case 16:
 		pixelsLength = self->width * self->height;
 		for (int i = 0; i < pixelsLength; i++) {
 			int c = content[16 + (i << 1)] | content[17 + (i << 1)] << 8;
-			int rgb = (c & 992) << 14 | (c & 31744) << 1 | (c & 31) << 3;
-			self->pixels[i] = rgb | (rgb >> 5 & 460551);
+			int rgb = (c & 0x3e0) << 14 | (c & 0x7c00) << 1 | (c & 0x1f) << 3;
+			self->pixels[i] = rgb | (rgb >> 5 & 0x70707);
 		}
 		break;
 	default:
@@ -10470,13 +11079,13 @@ static bool RECOIL_DecodeG9b(RECOIL *self, uint8_t const *content, int contentLe
 			if ((width & 3) != 0)
 				return false;
 			switch (content[6]) {
-			case 64:
+			case 0x40:
 				RECOIL_SetSc8Palette(self);
 				break;
-			case 128:
+			case 0x80:
 				depth = 0;
 				break;
-			case 192:
+			case 0xc0:
 				depth = 1;
 				break;
 			default:
@@ -10493,6 +11102,8 @@ static bool RECOIL_DecodeG9b(RECOIL *self, uint8_t const *content, int contentLe
 		}
 		break;
 	case 16:
+		if (content[7] != 0)
+			return false;
 		break;
 	default:
 		return false;
@@ -10626,28 +11237,28 @@ static bool RECOIL_DecodeMif(RECOIL *self, uint8_t const *content, int contentLe
 			return false;
 		RECOIL_DecodeSc3Screen(self, unpacked, 0, false);
 		return true;
-	case 16:
+	case 0x10:
 		if (!RECOIL_UnpackMif(self, content, contentLength, unpacked, 54272, true))
 			return false;
 		RECOIL_SetSize(self, 512, 424, RECOILResolution_MSX22X1I, 1);
 		self->frames = 2;
 		RECOIL_DecodeNibbles(self, unpacked, 0, 128);
 		return true;
-	case 17:
+	case 0x11:
 		if (!RECOIL_UnpackMif(self, content, contentLength, unpacked, 54272, true))
 			return false;
 		RECOIL_SetSize(self, 512, 424, RECOILResolution_MSX21X1I, 1);
 		self->frames = 2;
 		RECOIL_DecodeMsx6(self, unpacked, 0);
 		return true;
-	case 18:
+	case 0x12:
 		if (!RECOIL_UnpackMif(self, content, contentLength, unpacked, 108544, true))
 			return false;
 		RECOIL_SetSize(self, 512, 424, RECOILResolution_MSX21X1I, 1);
 		self->frames = 2;
 		RECOIL_DecodeNibbles(self, unpacked, 0, 256);
 		return true;
-	case 19:
+	case 0x13:
 		if (!RECOIL_UnpackMif(self, content, contentLength, unpacked, 108544, false))
 			return false;
 		RECOIL_SetSc8Palette(self);
@@ -10655,14 +11266,14 @@ static bool RECOIL_DecodeMif(RECOIL *self, uint8_t const *content, int contentLe
 		self->frames = 2;
 		RECOIL_DecodeBytes(self, unpacked, 0);
 		return true;
-	case 20:
+	case 0x14:
 		if (!RECOIL_UnpackMif(self, content, contentLength, unpacked, 108544, true))
 			return false;
 		RECOIL_SetSize(self, 512, 424, RECOILResolution_MSX2_PLUS2X1I, 1);
 		self->frames = 2;
 		RECOIL_DecodeMsxYjkScreen(self, unpacked, 0, true);
 		return true;
-	case 21:
+	case 0x15:
 		if (!RECOIL_UnpackMif(self, content, contentLength, unpacked, 108544, false))
 			return false;
 		RECOIL_SetSize(self, 512, 424, RECOILResolution_MSX2_PLUS2X1I, 1);
@@ -10676,7 +11287,7 @@ static bool RECOIL_DecodeMif(RECOIL *self, uint8_t const *content, int contentLe
 
 static int RECOIL_GetMigMode(int reg0, int reg1, int reg19, int length)
 {
-	return (reg0 & 14) | (reg1 & 24) << 1 | (reg19 & 24) << 3 | length << 8;
+	return (reg0 & 0xe) | (reg1 & 0x18) << 1 | (reg19 & 0x18) << 3 | length << 8;
 }
 
 static bool RECOIL_DecodeMig(RECOIL *self, uint8_t const *content, int contentLength)
@@ -10722,13 +11333,13 @@ static bool RECOIL_DecodeMig(RECOIL *self, uint8_t const *content, int contentLe
 			int length = unpacked[unpackedOffset + 5];
 			unpackedOffset += 7;
 			int interlaceMask;
-			switch (registers[9] & 12) {
-			case 0:
+			switch (registers[9] & 0xc) {
+			case 0x0:
 				if (unpackedOffset + (length << 8) + 1 != unpackedLength)
 					return false;
 				interlaceMask = 0;
 				break;
-			case 12:
+			case 0xc:
 				if (unpackedOffset + (length << 9) + 7 + 1 != unpackedLength || unpacked[unpackedOffset + (length << 8)] != 2 || unpacked[unpackedOffset + (length << 8) + 1] != 0 || unpacked[unpackedOffset + (length << 8) + 4] != 0 || unpacked[unpackedOffset + (length << 8) + 5] != length || unpacked[unpackedOffset + (length << 8) + 6] != 0)
 					return false;
 				interlaceMask = 1;
@@ -10737,7 +11348,7 @@ static bool RECOIL_DecodeMig(RECOIL *self, uint8_t const *content, int contentLe
 				return false;
 			}
 			int mode;
-			switch (RECOIL_GetMigMode(registers[0], registers[1], registers[25], length)) {
+			switch (RECOIL_GetMigMode(registers[0], registers[1], registers[0x19], length)) {
 			case 14338:
 				if (colors < 16 || interlaceMask != 0)
 					return false;
@@ -10793,11 +11404,11 @@ static bool RECOIL_DecodeHgr(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 280, 192, RECOILResolution_APPLE_I_I1X1, 1);
 	for (int y = 0; y < 192; y++) {
-		int lineOffset = (y & 7) << 10 | (y & 56) << 4 | (y >> 6) * 40;
+		int lineOffset = (y & 7) << 10 | (y & 0x38) << 4 | (y >> 6) * 40;
 		for (int x = 0; x < 280; x++) {
 			int c = content[lineOffset + x / 7] >> x % 7 & 1;
 			if (c != 0)
-				c = 16777215;
+				c = 0xffffff;
 			self->pixels[y * 280 + x] = c;
 		}
 	}
@@ -10810,12 +11421,12 @@ static bool RECOIL_DecodeAppleIIDhr(RECOIL *self, uint8_t const *content, int co
 		return false;
 	RECOIL_SetSize(self, 560, 384, RECOILResolution_APPLE_I_IE1X2, 1);
 	for (int y = 0; y < 192; y++) {
-		int lineOffset = (y & 7) << 10 | (y & 56) << 4 | (y >> 6) * 40;
+		int lineOffset = (y & 7) << 10 | (y & 0x38) << 4 | (y >> 6) * 40;
 		for (int x = 0; x < 560; x++) {
 			int b = x / 7;
 			int c = content[((b & 1) << 13) + lineOffset + (b >> 1)] >> x % 7 & 1;
 			if (c != 0)
-				c = 16777215;
+				c = 0xffffff;
 			int pixelsOffset = y * 1120 + x;
 			self->pixels[pixelsOffset + 560] = self->pixels[pixelsOffset] = c;
 		}
@@ -10828,9 +11439,9 @@ static void RECOIL_SetAppleIIGSPalette(RECOIL *self, uint8_t const *content, int
 	for (int c = 0; c < 16; c++) {
 		int offset = contentOffset + ((c ^ reverse) << 1);
 		int gb = content[offset];
-		int r = content[offset + 1] & 15;
+		int r = content[offset + 1] & 0xf;
 		int g = gb >> 4;
-		int b = gb & 15;
+		int b = gb & 0xf;
 		int rgb = r << 16 | g << 8 | b;
 		rgb |= rgb << 4;
 		self->contentPalette[c] = rgb;
@@ -10847,7 +11458,7 @@ static bool RECOIL_DecodeAppleIIShrUnpacked(RECOIL *self, uint8_t const *content
 {
 	RECOIL_SetSize(self, 320, 200, RECOILResolution_APPLE_I_I_G_S1X1, 1);
 	for (int y = 0; y < 200; y++) {
-		RECOIL_SetAppleIIGSPalette(self, content, 32256 + ((content[32000 + y] & 15) << 5), 0);
+		RECOIL_SetAppleIIGSPalette(self, content, 0x7e00 + ((content[0x7d00 + y] & 0xf) << 5), 0);
 		RECOIL_DecodeShrLine(self, content, y);
 	}
 	return true;
@@ -10878,7 +11489,7 @@ static bool RECOIL_DecodeSh3(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 200, RECOILResolution_APPLE_I_I_G_S1X1, 1);
 	for (int y = 0; y < 200; y++) {
-		RECOIL_SetAppleIIGSPalette(self, content, 32000 + (y << 5), 15);
+		RECOIL_SetAppleIIGSPalette(self, content, 0x7d00 + (y << 5), 0xf);
 		RECOIL_DecodeShrLine(self, content, y);
 	}
 	return true;
@@ -10888,7 +11499,7 @@ static void RECOIL_DrawSprByte(RECOIL *self, int x1, int y, int b)
 {
 	for (int x = 0; x < 8; x++) {
 		if ((b >> (7 - x) & 1) != 0)
-			self->pixels[y * 320 + x1 + x] = 16777215;
+			self->pixels[y * 320 + x1 + x] = 0xffffff;
 	}
 }
 
@@ -10959,7 +11570,7 @@ static bool RECOIL_DecodePackBytes(RECOIL *self, PackBytesStream *stream, int pi
 		}
 		else {
 			self->pixels[pixelsOffset + (x << 1)] = self->contentPalette[b >> 4];
-			self->pixels[pixelsOffset + (x << 1) + 1] = self->contentPalette[b & 15];
+			self->pixels[pixelsOffset + (x << 1) + 1] = self->contentPalette[b & 0xf];
 		}
 	}
 	return true;
@@ -10974,23 +11585,23 @@ static bool RECOIL_DecodePaintworks(RECOIL *self, uint8_t const *content, int co
 	PackBytesStream stream;
 	PackBytesStream_Construct(&stream);
 	stream.base.content = content;
-	stream.base.contentOffset = 546;
+	stream.base.contentOffset = 0x222;
 	stream.base.contentLength = contentLength;
 	return RECOIL_DecodePackBytes(self, &stream, 0, 63360);
 }
 
 static bool RECOIL_Decode3201(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 6654 || content[0] != 193 || content[1] != 208 || content[2] != 208 || content[3] != 0)
+	if (contentLength < 6654 || content[0] != 0xc1 || content[1] != 0xd0 || content[2] != 0xd0 || content[3] != 0)
 		return false;
 	RECOIL_SetSize(self, 320, 200, RECOILResolution_APPLE_I_I_G_S1X1, 1);
 	PackBytesStream stream;
 	PackBytesStream_Construct(&stream);
 	stream.base.content = content;
-	stream.base.contentOffset = 6404;
+	stream.base.contentOffset = 0x1904;
 	stream.base.contentLength = contentLength;
 	for (int y = 0; y < 200; y++) {
-		RECOIL_SetAppleIIGSPalette(self, content, 4 + (y << 5), 15);
+		RECOIL_SetAppleIIGSPalette(self, content, 4 + (y << 5), 0xf);
 		if (!RECOIL_DecodePackBytes(self, &stream, y * 320, 160))
 			return false;
 	}
@@ -11004,10 +11615,10 @@ static bool RECOIL_DecodeApfShr(RECOIL *self, uint8_t const *content, int conten
 	int paletteCount = content[13];
 	if (paletteCount > 16)
 		return false;
-	int dirOffset = 17 + (paletteCount << 5);
+	int dirOffset = 0x11 + (paletteCount << 5);
 	if (dirOffset >= contentLength)
 		return false;
-	int mode = content[9] & 240;
+	int mode = content[9] & 0xf0;
 	int width = content[11] | content[12] << 8;
 	int height = content[dirOffset - 2] | content[dirOffset - 1] << 8;
 	int bytesPerLine;
@@ -11017,7 +11628,7 @@ static bool RECOIL_DecodeApfShr(RECOIL *self, uint8_t const *content, int conten
 			return false;
 		bytesPerLine = width >> 1;
 		break;
-	case 128:
+	case 0x80:
 		if ((width & 3) != 0 || !RECOIL_SetSize(self, width, height << 1, RECOILResolution_APPLE_I_I_G_S1X2, 1))
 			return false;
 		bytesPerLine = width >> 2;
@@ -11029,10 +11640,10 @@ static bool RECOIL_DecodeApfShr(RECOIL *self, uint8_t const *content, int conten
 	int contentOffset = 0;
 	if (height == 200) {
 		for (int chunkLength = RECOIL_Get32LittleEndian(content, 0);;) {
-			if (chunkLength <= 0)
+			if (chunkLength <= 0 || chunkLength > 0x7fffffff - contentOffset)
 				return false;
 			contentOffset += chunkLength;
-			if (contentOffset < 0 || contentOffset > contentLength - 6415)
+			if (contentOffset > contentLength - 6415)
 				break;
 			chunkLength = RECOIL_Get32LittleEndian(content, contentOffset);
 			if (chunkLength == 6415 && content[contentOffset + 4] == 8 && RECOIL_IsStringAt(content, contentOffset + 5, "MULTIPAL") && content[contentOffset + 13] == 200 && content[contentOffset + 14] == 0) {
@@ -11054,10 +11665,10 @@ static bool RECOIL_DecodeApfShr(RECOIL *self, uint8_t const *content, int conten
 			RECOIL_SetAppleIIGSPalette(self, content, multipalOffset + (y << 5), 0);
 		else {
 			int lineMode = content[dirOffset + (y << 2) + 2];
-			int palette = lineMode & 15;
-			if ((lineMode & 240) != mode || palette >= paletteCount || content[dirOffset + (y << 2) + 3] != 0)
+			int palette = lineMode & 0xf;
+			if ((lineMode & 0xf0) != mode || palette >= paletteCount || content[dirOffset + (y << 2) + 3] != 0)
 				return false;
-			RECOIL_SetAppleIIGSPalette(self, content, 15 + (palette << 5), 0);
+			RECOIL_SetAppleIIGSPalette(self, content, 0xf + (palette << 5), 0);
 		}
 		int nextLineOffset = stream.base.contentOffset + content[dirOffset + (y << 2)] + (content[dirOffset + (y << 2) + 1] << 8);
 		if (!RECOIL_DecodePackBytes(self, &stream, y * width, bytesPerLine))
@@ -11071,19 +11682,19 @@ static int RECOIL_GetSamCoupeColor(int c)
 {
 	int rgb = 0;
 	if ((c & 1) != 0)
-		rgb |= 73;
+		rgb |= 0x49;
 	if ((c & 2) != 0)
-		rgb |= 4784128;
+		rgb |= 0x490000;
 	if ((c & 4) != 0)
-		rgb |= 18688;
+		rgb |= 0x4900;
 	if ((c & 8) != 0)
-		rgb |= 2368548;
-	if ((c & 16) != 0)
-		rgb |= 146;
-	if ((c & 32) != 0)
-		rgb |= 9568256;
-	if ((c & 64) != 0)
-		rgb |= 37376;
+		rgb |= 0x242424;
+	if ((c & 0x10) != 0)
+		rgb |= 0x92;
+	if ((c & 0x20) != 0)
+		rgb |= 0x920000;
+	if ((c & 0x40) != 0)
+		rgb |= 0x9200;
 	return rgb;
 }
 
@@ -11103,7 +11714,7 @@ static int RECOIL_DecodeSamCoupeScreen(RECOIL *self, uint8_t const *content, int
 {
 	if (interruptOffset >= contentLength)
 		return -1;
-	RECOIL_SetSamCoupePalette(self, content, interruptOffset - 40, 16);
+	RECOIL_SetSamCoupePalette(self, content, interruptOffset - 0x28, 16);
 	int width = RECOIL_GetOriginalWidth(self);
 	for (int y = 0; y < 192; y++) {
 		while (interruptOffset + 3 < contentLength && y == content[interruptOffset] + 1) {
@@ -11120,10 +11731,10 @@ static int RECOIL_DecodeSamCoupeScreen(RECOIL *self, uint8_t const *content, int
 			int c;
 			switch (mode) {
 			case 1:
-				c = RECOIL_GetSamCoupeMode12Color(content, RECOIL_GetZxLineOffset(y), 6144 + (y >> 3 << 5), x);
+				c = RECOIL_GetSamCoupeMode12Color(content, RECOIL_GetZxLineOffset(y), 0x1800 + (y >> 3 << 5), x);
 				break;
 			case 2:
-				c = RECOIL_GetSamCoupeMode12Color(content, y << 5, 8192 + (y << 5), x);
+				c = RECOIL_GetSamCoupeMode12Color(content, y << 5, 0x2000 + (y << 5), x);
 				break;
 			case 3:
 				c = content[y << 7 | x >> 2] >> ((~x & 3) << 1);
@@ -11138,7 +11749,7 @@ static int RECOIL_DecodeSamCoupeScreen(RECOIL *self, uint8_t const *content, int
 			RECOIL_SetScaledPixel(self, x, row, self->contentPalette[c]);
 		}
 	}
-	if (interruptOffset >= contentLength || content[interruptOffset] != 255)
+	if (interruptOffset >= contentLength || content[interruptOffset] != 0xff)
 		return -1;
 	return interruptOffset + 1;
 }
@@ -11146,35 +11757,35 @@ static int RECOIL_DecodeSamCoupeScreen(RECOIL *self, uint8_t const *content, int
 static bool RECOIL_DecodeSs1(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_SAM_COUPE1X1, 1);
-	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 1, 6952) == contentLength;
+	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 1, 0x1b28) == contentLength;
 }
 
 static bool RECOIL_DecodeSs2(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_SAM_COUPE1X1, 1);
-	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 2, 14376) == contentLength;
+	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 2, 0x3828) == contentLength;
 }
 
 static bool RECOIL_DecodeSs3(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 512, 384, RECOILResolution_SAM_COUPE1X2, 1);
-	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 3, 24616) == contentLength;
+	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 3, 0x6028) == contentLength;
 }
 
 static bool RECOIL_DecodeSs4(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_SAM_COUPE1X1, 1);
-	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 4, 24616) == contentLength;
+	return RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 4, 0x6028) == contentLength;
 }
 
 static bool RECOIL_DecodeLce(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 512, 384, RECOILResolution_SAM_COUPE2X1I, 1);
 	self->frames = 2;
-	int contentOffset = RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 4, 24616);
+	int contentOffset = RECOIL_DecodeSamCoupeScreen(self, content, 0, contentLength, 4, 0x6028);
 	if (contentOffset < 0)
 		return false;
-	return RECOIL_DecodeSamCoupeScreen(self, content, contentOffset, contentLength, 4, contentOffset + 24616) == contentLength;
+	return RECOIL_DecodeSamCoupeScreen(self, content, contentOffset, contentLength, 4, contentOffset + 0x6028) == contentLength;
 }
 
 static void RECOIL_SetSamCoupeAttrPalette(RECOIL *self, uint8_t const *content, int contentOffset)
@@ -11187,17 +11798,17 @@ static bool RECOIL_DecodeSsx(RECOIL *self, uint8_t const *content, int contentLe
 {
 	switch (contentLength) {
 	case 6928:
-		RECOIL_SetSamCoupeAttrPalette(self, content, 6912);
+		RECOIL_SetSamCoupeAttrPalette(self, content, 0x1b00);
 		RECOIL_SetSize(self, 256, 192, RECOILResolution_SAM_COUPE1X1, 1);
-		RECOIL_DecodeZx(self, content, 0, 6144, 3, 0);
+		RECOIL_DecodeZx(self, content, 0, 0x1800, 3, 0);
 		return true;
 	case 12304:
-		RECOIL_SetSamCoupeAttrPalette(self, content, 12288);
+		RECOIL_SetSamCoupeAttrPalette(self, content, 0x3000);
 		RECOIL_SetSize(self, 256, 192, RECOILResolution_SAM_COUPE1X1, 1);
-		RECOIL_DecodeZx(self, content, -1, 6144, 0, 0);
+		RECOIL_DecodeZx(self, content, -1, 0x1800, 0, 0);
 		return true;
 	case 24580:
-		RECOIL_SetSamCoupePalette(self, content, 24576, 4);
+		RECOIL_SetSamCoupePalette(self, content, 0x6000, 4);
 		RECOIL_SetSize(self, 512, 384, RECOILResolution_SAM_COUPE1X2, 1);
 		for (int y = 0; y < 192; y++) {
 			for (int x = 0; x < 512; x++) {
@@ -11207,7 +11818,7 @@ static bool RECOIL_DecodeSsx(RECOIL *self, uint8_t const *content, int contentLe
 		}
 		return true;
 	case 24592:
-		RECOIL_SetSamCoupePalette(self, content, 24576, 16);
+		RECOIL_SetSamCoupePalette(self, content, 0x6000, 16);
 		RECOIL_SetSize(self, 256, 192, RECOILResolution_SAM_COUPE1X1, 1);
 		RECOIL_DecodeNibbles(self, content, 0, 128);
 		return true;
@@ -11231,38 +11842,38 @@ static bool RECOIL_DecodeSsx(RECOIL *self, uint8_t const *content, int contentLe
 
 static int RECOIL_GetX68KColor(int color)
 {
-	int rgb = (color & 1984) << 13 | (color & 63488) | (color & 62) << 2;
+	int rgb = (color & 0x7c0) << 13 | (color & 0xf800) | (color & 0x3e) << 2;
 	if ((color & 1) != 0)
-		rgb |= 263172;
-	return rgb | (rgb >> 6 & 197379);
+		rgb |= 0x40404;
+	return rgb | (rgb >> 6 & 0x30303);
 }
 
 static int RECOIL_RestrictPlatformColor(const RECOIL *self, int rgb, int colors)
 {
 	switch (self->resolution) {
 	case RECOILResolution_FM_TOWNS1X1:
-		return (rgb & 16316664) | (rgb >> 5 & 460551);
+		return (rgb & 0xf8f8f8) | (rgb >> 5 & 0x70707);
 	case RECOILResolution_MSX21X1:
 	case RECOILResolution_MSX21X2:
 	case RECOILResolution_MSX21X1I:
 	case RECOILResolution_MSX22X1I:
 	case RECOILResolution_MSX2_PLUS1X1:
 	case RECOILResolution_MSX2_PLUS2X1I:
-		rgb &= 14737632;
-		return rgb | rgb >> 3 | (rgb >> 6 & 197379);
+		rgb &= 0xe0e0e0;
+		return rgb | rgb >> 3 | (rgb >> 6 & 0x30303);
 	case RECOILResolution_PC881X2:
-		rgb &= 15790320;
+		rgb &= 0xf0f0f0;
 		return rgb | rgb >> 4;
 	case RECOILResolution_PC88_VA1X1:
-		return (rgb & 16317688) | (rgb >> 5 & 458759) | (rgb >> 6 & 768);
+		return (rgb & 0xf8fcf8) | (rgb >> 5 & 0x70007) | (rgb >> 6 & 0x300);
 	case RECOILResolution_PC981X1:
 		if (colors == 16) {
-			rgb &= 15790320;
+			rgb &= 0xf0f0f0;
 			rgb |= rgb >> 4;
 		}
 		return rgb;
 	case RECOILResolution_X68_K1X1:
-		return (rgb & 16316664) | (rgb >> 10 & 1) * 263172 | (rgb >> 6 & 197379);
+		return (rgb & 0xf8f8f8) | (rgb >> 10 & 1) * 0x40404 | (rgb >> 6 & 0x30303);
 	default:
 		return rgb;
 	}
@@ -11348,7 +11959,7 @@ static bool RECOIL_DecodeX68KPicScreen(RECOIL *self, X68KPicStream *stream, int 
 						color <<= 1;
 					color = RECOIL_GetX68KColor(color);
 					break;
-				case 17:
+				case 0x11:
 					color = RECOIL_GetG6R5B5Color(color);
 					break;
 				default:
@@ -11396,7 +12007,7 @@ static bool RECOIL_DecodeX68KPic(RECOIL *self, uint8_t const *content, int conte
 		int b = Stream_ReadByte(&stream.base.base);
 		if (b < 0)
 			return false;
-		if (b == 26)
+		if (b == 0x1a)
 			break;
 		if (b == '/' && resolution == RECOILResolution_MSX21X1 && stream.base.base.contentOffset + 4 < contentLength && content[stream.base.base.contentOffset] == 'M' && content[stream.base.base.contentOffset + 1] == 'S') {
 			b = content[stream.base.base.contentOffset + 2];
@@ -11421,23 +12032,23 @@ static bool RECOIL_DecodeX68KPic(RECOIL *self, uint8_t const *content, int conte
 			return false;
 		stream.base.base.contentOffset += 6;
 		break;
-	case 17:
-		return depth == 16 && RECOIL_SetSize(self, width, height, RECOILResolution_PC88_VA1X1, 1) && RECOIL_DecodeX68KPicScreen(self, &stream, pixelsLength, 17, 16);
-	case 31:
+	case 0x11:
+		return depth == 16 && RECOIL_SetSize(self, width, height, RECOILResolution_PC88_VA1X1, 1) && RECOIL_DecodeX68KPicScreen(self, &stream, pixelsLength, 0x11, 16);
+	case 0x1f:
 		if (!RECOIL_SetSize(self, width, height, RECOILResolution_X68_K1X1, 1))
 			return false;
 		stream.base.base.contentOffset += 6;
 		break;
-	case 33:
-		if (depth != 16 || !RECOIL_SetSize(self, width, height << 1, RECOILResolution_PC88_VA1X1, 1) || !RECOIL_DecodeX68KPicScreen(self, &stream, pixelsLength, 33, 16))
+	case 0x21:
+		if (depth != 16 || !RECOIL_SetSize(self, width, height << 1, RECOILResolution_PC88_VA1X1, 1) || !RECOIL_DecodeX68KPicScreen(self, &stream, pixelsLength, 0x21, 16))
 			return false;
 		for (int offset = pixelsLength - 1; offset >= 0; offset--) {
 			int color = self->pixels[offset];
 			self->pixels[(offset << 1) + 1] = RECOIL_GetG3R3B2Color(color >> 8);
-			self->pixels[offset << 1] = RECOIL_GetG3R3B2Color(color & 255);
+			self->pixels[offset << 1] = RECOIL_GetG3R3B2Color(color & 0xff);
 		}
 		return true;
-	case 194:
+	case 0xc2:
 		if (!RECOIL_SetSize(self, width, height, RECOILResolution_FM_TOWNS1X1, 1))
 			return false;
 		break;
@@ -11467,13 +12078,13 @@ static void RECOIL_SetPc88EightPixels(RECOIL *self, int column, int y, int b)
 {
 	for (int x = 0; x < 8; x++) {
 		int offset = y * 1280 + column + x;
-		self->pixels[offset + 640] = self->pixels[offset] = (b >> (7 - x) & 65793) * 255;
+		self->pixels[offset + 640] = self->pixels[offset] = (b >> (7 - x) & 0x10101) * 0xff;
 	}
 }
 
 static bool RECOIL_DecodeDaVinci(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if ((contentLength & 255) != 0)
+	if ((contentLength & 0xff) != 0)
 		return false;
 	RECOIL_SetSize(self, 640, 400, RECOILResolution_PC881X2, 1);
 	DaVinciStream rle;
@@ -11494,19 +12105,19 @@ static bool RECOIL_DecodeDaVinci(RECOIL *self, uint8_t const *content, int conte
 
 static bool RECOIL_DecodeArtMaster88(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 42 || !RECOIL_IsStringAt(content, 0, "SS_SIF    0.0") || content[19] != 'B' || content[20] != 'R' || content[21] != 'G' || content[24] != 128 || content[25] != 2)
+	if (contentLength < 42 || !RECOIL_IsStringAt(content, 0, "SS_SIF    0.0") || content[0x13] != 'B' || content[0x14] != 'R' || content[0x15] != 'G' || content[0x18] != 0x80 || content[0x19] != 2)
 		return false;
 	ArtMaster88Stream rle;
 	ArtMaster88Stream_Construct(&rle);
 	rle.base.base.base.content = content;
-	rle.base.base.base.contentOffset = 40;
+	rle.base.base.base.contentOffset = 0x28;
 	rle.base.base.base.contentLength = contentLength;
-	if (content[16] == 'I' && !ArtMaster88Stream_SkipChunk(&rle))
+	if (content[0x10] == 'I' && !ArtMaster88Stream_SkipChunk(&rle))
 		return false;
-	switch (content[26] | content[27] << 8) {
+	switch (content[0x1a] | content[0x1b] << 8) {
 	case 200:
 		RECOIL_SetSize(self, 640, 400, RECOILResolution_PC881X2, 1);
-		if (content[18] == 'B' && !ArtMaster88Stream_SkipChunk(&rle))
+		if (content[0x12] == 'B' && !ArtMaster88Stream_SkipChunk(&rle))
 			return false;
 		if (!ArtMaster88Stream_ReadPlanes(&rle, 3, 16000))
 			return false;
@@ -11519,15 +12130,15 @@ static bool RECOIL_DecodeArtMaster88(RECOIL *self, uint8_t const *content, int c
 		break;
 	case 400:
 		RECOIL_SetSize(self, 640, 400, RECOILResolution_PC981X1, 1);
-		if (content[17] != 'R' || rle.base.base.base.contentOffset + 50 >= contentLength || content[rle.base.base.base.contentOffset + 1] != 0)
+		if (content[0x11] != 'R' || rle.base.base.base.contentOffset + 0x32 >= contentLength || content[rle.base.base.base.contentOffset + 1] != 0)
 			return false;
 		int paletteLength = content[rle.base.base.base.contentOffset];
 		int planes;
 		switch (paletteLength) {
-		case 50:
+		case 0x32:
 			planes = 3;
 			break;
-		case 98:
+		case 0x62:
 			planes = 4;
 			break;
 		default:
@@ -11538,12 +12149,12 @@ static bool RECOIL_DecodeArtMaster88(RECOIL *self, uint8_t const *content, int c
 		for (int c = 0; c < 1 << planes; c++) {
 			int offset = rle.base.base.base.contentOffset + 2 + c * 6;
 			int rgb = content[offset] << 16 | content[offset + 2] << 8 | content[offset + 4];
-			if ((rgb & 15790320) != 0 || content[offset + 1] != 0 || content[offset + 3] != 0 || content[offset + 5] != 0)
+			if ((rgb & 0xf0f0f0) != 0 || content[offset + 1] != 0 || content[offset + 3] != 0 || content[offset + 5] != 0)
 				return false;
-			self->contentPalette[c] = rgb * 17;
+			self->contentPalette[c] = rgb * 0x11;
 		}
 		rle.base.base.base.contentOffset += paletteLength;
-		if (content[18] == 'B' && !ArtMaster88Stream_SkipChunk(&rle))
+		if (content[0x12] == 'B' && !ArtMaster88Stream_SkipChunk(&rle))
 			return false;
 		if (!ArtMaster88Stream_ReadPlanes(&rle, planes, 32000))
 			return false;
@@ -11573,7 +12184,7 @@ static int RECOIL_GetKtyTile(uint8_t const *content, int contentOffset)
 static void RECOIL_SetKtyFourPixels(RECOIL *self, int pixelsOffset, int tile)
 {
 	for (int x = 0; x < 4; x++)
-		self->pixels[pixelsOffset + x] = (tile >> (3 - x) & 65793) * 255;
+		self->pixels[pixelsOffset + x] = (tile >> (3 - x) & 0x10101) * 0xff;
 }
 
 static void RECOIL_SetKtyTileOffset(RECOIL *self, int pixelsOffset, int mode, uint8_t const *content, int tileOffset)
@@ -11599,12 +12210,12 @@ static void RECOIL_SetKtyTile(RECOIL *self, int x, int y, int mode, uint8_t cons
 static bool RECOIL_DecodeKty(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 640, 400, RECOILResolution_PC88_VA1X1, 1);
-	for (int i = 0; i < 256000; i += 4)
-		self->pixels[i] = 1;
+	for (int _i = 0; _i < 256000; _i++)
+		self->pixels[_i] = 1;
 	int mode = 0;
 	for (int contentOffset = 0; contentOffset < contentLength;) {
 		int b = content[contentOffset++];
-		if (b == 255) {
+		if (b == 0xff) {
 			if (mode != 0)
 				mode = 2;
 			for (int y = 0; y < 100; y++) {
@@ -11637,26 +12248,28 @@ static bool RECOIL_DecodeKty(RECOIL *self, uint8_t const *content, int contentLe
 			if (contentOffset >= contentLength)
 				return false;
 			int hi = content[contentOffset++];
-			if (hi == 255)
+			if (hi == 0xff)
 				break;
 			if (contentOffset + 2 > contentLength)
 				return false;
-			int offset = (hi & 63) << 8 | content[contentOffset++];
+			int offset = (hi & 0x3f) << 8 | content[contentOffset++];
 			int left = offset % 160;
 			int top = offset / 160;
 			if (top >= 100)
 				return false;
 			int right;
 			int bottom;
-			if (hi >= 128) {
+			if (hi >= 0x80) {
 				right = left;
 				bottom = content[contentOffset++];
+				if (bottom >= 100)
+					return false;
 			}
 			else {
 				right = content[contentOffset++];
 				if (right < left || right >= 160)
 					return false;
-				if (hi >= 64)
+				if (hi >= 0x40)
 					bottom = top;
 				else if (contentOffset >= contentLength)
 					return false;
@@ -11675,7 +12288,7 @@ static bool RECOIL_DecodeKty(RECOIL *self, uint8_t const *content, int contentLe
 			if (contentOffset >= contentLength)
 				return false;
 			int x = content[contentOffset++];
-			if (x == 255)
+			if (x == 0xff)
 				break;
 			if (x >= 160 || contentOffset >= contentLength)
 				return false;
@@ -11693,11 +12306,11 @@ static bool RECOIL_DecodeEbd(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength < 368 || contentLength % 320 != 48)
 		return false;
 	for (int c = 0; c < 16; c++) {
-		int rgb = content[c * 3] << 16 | content[c * 3 + 1] << 8 | content[c * 3 + 2];
-		if (((rgb >> 4 ^ rgb) & 986895) != 0) {
-			if ((rgb & 15790320) != 0)
+		int rgb = RECOIL_GetR8G8B8Color(content, c * 3);
+		if (((rgb >> 4 ^ rgb) & 0xf0f0f) != 0) {
+			if ((rgb & 0xf0f0f0) != 0)
 				return false;
-			rgb *= 17;
+			rgb *= 0x11;
 		}
 		self->contentPalette[c] = rgb;
 	}
@@ -11776,7 +12389,7 @@ static bool RECOIL_DecodeMl1Chain(RECOIL *self, X68KPicStream *stream, int pixel
 
 static int RECOIL_DecodeMl1Mx1(RECOIL *self, X68KPicStream *stream, int imageOffset)
 {
-	if (BitStream_ReadBits(&stream->base, 32) != 825241626 || BitStream_ReadBits(&stream->base, 32) < 0 || BitStream_ReadBits(&stream->base, 16) < 0)
+	if (BitStream_ReadBits(&stream->base, 32) != 0x3130301a || BitStream_ReadBits(&stream->base, 32) < 0 || BitStream_ReadBits(&stream->base, 16) < 0)
 		return -1;
 	int left = BitStream_ReadBits(&stream->base, 16);
 	int top = BitStream_ReadBits(&stream->base, 16);
@@ -11807,8 +12420,11 @@ static int RECOIL_DecodeMl1Mx1(RECOIL *self, X68KPicStream *stream, int imageOff
 	memset(self->contentPalette, 0, sizeof(self->contentPalette));
 	for (int i = 0; i <= lastColor; i++) {
 		int j = 0;
-		if (mode > 0)
+		if (mode > 0) {
 			j = BitStream_ReadBits(&stream->base, 7);
+			if (j < 0)
+				return -1;
+		}
 		int c = BitStream_ReadBits(&stream->base, 10);
 		if (c < 0 || c >= 729)
 			return -1;
@@ -11901,9 +12517,13 @@ static bool RECOIL_DecodeMx1(RECOIL *self, uint8_t const *content, int contentLe
 			if (width < self->width)
 				width = self->width;
 			if (sameSizeImages > 0) {
+				if (height > 134217728 / sameSizeImages)
+					return false;
 				height *= sameSizeImages;
 				sameSizeImages = 0;
 			}
+			if (height > 134217728 - self->height)
+				return false;
 			height += self->height;
 		}
 	}
@@ -11917,6 +12537,8 @@ static bool RECOIL_DecodeMx1(RECOIL *self, uint8_t const *content, int contentLe
 	case 0:
 		break;
 	default:
+		if (height > 134217728 / sameSizeImages)
+			return false;
 		height *= sameSizeImages;
 		break;
 	}
@@ -11933,8 +12555,8 @@ static bool RECOIL_DecodeZim(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength < 700 || !RECOIL_IsStringAt(content, 0, "FORMAT-A"))
 		return false;
-	int contentOffset = 512 + ((content[506] | content[507] << 8) << 1);
-	if (contentOffset + 26 > contentLength || content[contentOffset] != 0 || content[contentOffset + 1] != 0 || content[contentOffset + 2] != 0 || content[contentOffset + 3] != 0 || content[contentOffset + 20] != 1 || content[contentOffset + 21] != 0)
+	int contentOffset = 0x200 + ((content[0x1fa] | content[0x1fb] << 8) << 1);
+	if (contentOffset + 26 > contentLength || content[contentOffset] != 0 || content[contentOffset + 1] != 0 || content[contentOffset + 2] != 0 || content[contentOffset + 3] != 0 || content[contentOffset + 0x14] != 1 || content[contentOffset + 0x15] != 0)
 		return false;
 	int width = content[contentOffset + 4] + (content[contentOffset + 5] << 8) + 1;
 	int height = content[contentOffset + 6] + (content[contentOffset + 7] << 8) + 1;
@@ -11951,8 +12573,8 @@ static bool RECOIL_DecodeZim(RECOIL *self, uint8_t const *content, int contentLe
 	}
 	else {
 		for (int c = 0; c < 16; c++)
-			self->contentPalette[c] = RECOIL_GetZxColor(c);
-		self->contentPalette[8] = 16777215;
+			self->contentPalette[c] = RECOIL_GetZxPaletteColor(c);
+		self->contentPalette[8] = 0xffffff;
 	}
 	int pixelsLength = width * height;
 	for (int pixelsOffset = 0; pixelsOffset < pixelsLength; pixelsOffset++)
@@ -12030,7 +12652,7 @@ static bool RECOIL_DecodeQ4(RECOIL *self, uint8_t const *content, int contentLen
 			int b = RleStream_ReadRle(&rle.base);
 			if (b < 0)
 				return false;
-			rgb = rgb << 8 | b * 17;
+			rgb = rgb << 8 | b * 0x11;
 		}
 		self->contentPalette[(i & 8) | (i & 1) << 2 | (i >> 1 & 3)] = rgb;
 	}
@@ -12093,7 +12715,7 @@ static bool RECOIL_DecodePi(RECOIL *self, uint8_t const *content, int contentLen
 	s.base.base.content = content;
 	s.base.base.contentOffset = 2;
 	s.base.base.contentLength = contentLength;
-	if (!Stream_SkipUntilByte(&s.base.base, 26) || !Stream_SkipUntilByte(&s.base.base, 0)) {
+	if (!Stream_SkipUntilByte(&s.base.base, 0x1a) || !Stream_SkipUntilByte(&s.base.base, 0)) {
 		PiStream_Destruct(&s);
 		return false;
 	}
@@ -12132,7 +12754,7 @@ static bool RECOIL_DecodePi(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodeMaki1(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 1096 || content[40] != 0 || content[41] != 0 || content[42] != 0 || content[43] != 0 || content[44] != 2 || content[45] != 128 || content[46] != 1 || content[47] != 144)
+	if (contentLength < 1096 || content[40] != 0 || content[41] != 0 || content[42] != 0 || content[43] != 0 || content[44] != 2 || content[45] != 0x80 || content[46] != 1 || content[47] != 0x90)
 		return false;
 	RECOIL_SetSize(self, 640, 400, RECOIL_GetPiPlatform(content, 8, false), 1);
 	RECOIL_SetPiPalette(self, content, 48, 16, 1);
@@ -12167,7 +12789,7 @@ static bool RECOIL_DecodeMaki1(RECOIL *self, uint8_t const *content, int content
 			indexBuffer[row * 320 + x] = (uint8_t) index;
 			int pixelsOffset = (y * 320 + x) << 1;
 			self->pixels[pixelsOffset] = self->contentPalette[index >> 4];
-			self->pixels[pixelsOffset + 1] = self->contentPalette[index & 15];
+			self->pixels[pixelsOffset + 1] = self->contentPalette[index & 0xf];
 		}
 	}
 	return true;
@@ -12210,7 +12832,7 @@ static bool RECOIL_UnpackMag(uint8_t const *content, int headerOffset, int conte
 					delta >>= 4;
 				}
 				else
-					delta &= 15;
+					delta &= 0xf;
 			}
 			if (delta == 0) {
 				if (colorOffset >= contentLength) {
@@ -12233,7 +12855,7 @@ static bool RECOIL_UnpackMag(uint8_t const *content, int headerOffset, int conte
 		}
 		if ((bytesPerLine & 1) != 0 && delta == 0)
 			colorOffset++;
-		if (((bytesPerLine + 1) & 2) != 0 && (deltas[bytesPerLine >> 2] & 15) == 0)
+		if (((bytesPerLine + 1) & 2) != 0 && (deltas[bytesPerLine >> 2] & 0xf) == 0)
 			colorOffset += 2;
 	}
 	free(deltas);
@@ -12253,14 +12875,14 @@ static bool RECOIL_DecodeMag(RECOIL *self, uint8_t const *content, int contentLe
 		if (headerOffset >= contentLength)
 			return false;
 	}
-	while (content[headerOffset++] != 26);
+	while (content[headerOffset++] != 0x1a);
 	if (headerOffset + 80 > contentLength || content[headerOffset] != 0)
 		return false;
 	int left = content[headerOffset + 4] + (content[headerOffset + 5] << 8);
 	int width = content[headerOffset + 8] + (content[headerOffset + 9] << 8) + 1;
 	int bytesPerLine;
 	int colors;
-	if (content[headerOffset + 3] < 128) {
+	if (content[headerOffset + 3] < 0x80) {
 		width -= left & ~7;
 		bytesPerLine = (width + 1) >> 1;
 		colors = 16;
@@ -12274,42 +12896,42 @@ static bool RECOIL_DecodeMag(RECOIL *self, uint8_t const *content, int contentLe
 	RECOILResolution resolution;
 	int msxMode = 0;
 	switch (content[headerOffset + 1]) {
-	case 0:
-	case 136:
+	case 0x0:
+	case 0x88:
 		resolution = (content[headerOffset + 3] & 1) == 0 ? RECOILResolution_PC88_VA1X1 : RECOILResolution_PC881X2;
 		break;
-	case 3:
-		msxMode = content[headerOffset + 2] & 252;
+	case 0x3:
+		msxMode = content[headerOffset + 2] & 0xfc;
 		switch (msxMode) {
-		case 0:
-		case 20:
-		case 84:
+		case 0x0:
+		case 0x14:
+		case 0x54:
 			resolution = RECOILResolution_MSX21X1;
 			break;
-		case 4:
+		case 0x4:
 			resolution = RECOILResolution_MSX21X2;
 			break;
-		case 16:
-		case 80:
+		case 0x10:
+		case 0x50:
 			resolution = RECOILResolution_MSX22X1I;
 			break;
-		case 32:
-		case 64:
+		case 0x20:
+		case 0x40:
 			if (colors == 16)
 				width >>= 1;
 			resolution = RECOILResolution_MSX2_PLUS2X1I;
 			break;
-		case 36:
-		case 68:
+		case 0x24:
+		case 0x44:
 			if (colors == 16)
 				width >>= 1;
 			resolution = RECOILResolution_MSX2_PLUS1X1;
 			break;
-		case 96:
+		case 0x60:
 			width = bytesPerLine << 2;
 			resolution = RECOILResolution_MSX21X1I;
 			break;
-		case 100:
+		case 0x64:
 			width = bytesPerLine << 2;
 			resolution = RECOILResolution_MSX21X2;
 			break;
@@ -12317,17 +12939,17 @@ static bool RECOIL_DecodeMag(RECOIL *self, uint8_t const *content, int contentLe
 			return false;
 		}
 		break;
-	case 98:
-	case 112:
+	case 0x62:
+	case 0x70:
 		resolution = RECOILResolution_PC981X1;
 		break;
-	case 104:
+	case 0x68:
 		resolution = RECOILResolution_X68_K1X1;
 		break;
-	case 128:
+	case 0x80:
 		resolution = RECOILResolution_PC801X2;
 		break;
-	case 153:
+	case 0x99:
 		resolution = RECOILResolution_MACINTOSH1X1;
 		break;
 	default:
@@ -12344,16 +12966,16 @@ static bool RECOIL_DecodeMag(RECOIL *self, uint8_t const *content, int contentLe
 	}
 	RECOIL_SetPiPalette(self, content, headerOffset + 32, colors, 1);
 	switch (msxMode) {
-	case 32:
-	case 36:
+	case 0x20:
+	case 0x24:
 		RECOIL_DecodeMsxYjkScreen(self, unpacked, 0, true);
 		break;
-	case 64:
-	case 68:
+	case 0x40:
+	case 0x44:
 		RECOIL_DecodeMsxYjkScreen(self, unpacked, 0, false);
 		break;
-	case 96:
-	case 100:
+	case 0x60:
+	case 0x64:
 		RECOIL_DecodeMsx6(self, unpacked, 0);
 		break;
 	default:
@@ -12369,7 +12991,7 @@ static bool RECOIL_DecodeMag(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeVbm(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 9 || content[0] != 'B' || content[1] != 'M' || content[2] != 203)
+	if (contentLength < 9 || content[0] != 'B' || content[1] != 'M' || content[2] != 0xcb)
 		return false;
 	int width = content[4] << 8 | content[5];
 	int height = content[6] << 8 | content[7];
@@ -12377,7 +12999,7 @@ static bool RECOIL_DecodeVbm(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	switch (content[3]) {
 	case 2:
-		return RECOIL_DecodeBlackAndWhite(self, content, 8, contentLength, false, 16777215);
+		return RECOIL_DecodeBlackAndWhite(self, content, 8, contentLength, false, 0xffffff);
 	case 3:
 		if (contentLength < 19)
 			return false;
@@ -12418,7 +13040,7 @@ static bool RECOIL_DecodeBrus(RECOIL *self, uint8_t const *content, int contentL
 		return false;
 	int contentOffset = rle.base.base.base.contentOffset;
 	if (contentOffset + 4 >= contentLength || !RECOIL_IsStringAt(content, contentOffset, "COLR")) {
-		return RECOIL_DecodeBlackAndWhite(self, bitmap, 0, bitmapLength, false, 16777215);
+		return RECOIL_DecodeBlackAndWhite(self, bitmap, 0, bitmapLength, false, 0xffffff);
 	}
 	rle.base.base.base.contentOffset = contentOffset + 4;
 	uint8_t colors[180];
@@ -12430,8 +13052,8 @@ static bool RECOIL_DecodeBrus(RECOIL *self, uint8_t const *content, int contentL
 			int c = colors[(y & 1) * columns + column];
 			if ((bitmap[y * columns + column] >> (~x & 7) & 1) == 0)
 				c >>= 4;
-			static const int PALETTE[16] = { 0, 5592405, 170, 5592575, 43520, 5635925, 43690, 5636095, 11141120, 16733525, 11141290, 16733695, 11162880, 16777045, 11184810, 16777215 };
-			self->pixels[y * width + x] = PALETTE[c & 15];
+			static const int PALETTE[16] = { 0x0, 0x555555, 0xaa, 0x5555ff, 0xaa00, 0x55ff55, 0xaaaa, 0x55ffff, 0xaa0000, 0xff5555, 0xaa00aa, 0xff55ff, 0xaa5500, 0xffff55, 0xaaaaaa, 0xffffff };
+			self->pixels[y * width + x] = PALETTE[c & 0xf];
 		}
 	}
 	return true;
@@ -12439,7 +13061,7 @@ static bool RECOIL_DecodeBrus(RECOIL *self, uint8_t const *content, int contentL
 
 static bool RECOIL_DecodeBp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 4083 || content[0] != 0 || content[1] != 17)
+	if (contentLength != 4083 || content[0] != 0 || content[1] != 0x11)
 		return false;
 	RECOIL_SetSize(self, 160, 192, RECOILResolution_VIC201X1, 1);
 	int screenColor = content[4082] >> 4;
@@ -12449,7 +13071,7 @@ static bool RECOIL_DecodeBp(RECOIL *self, uint8_t const *content, int contentLen
 			if ((content[2 + (((x >> 3) * 12 + (y >> 4)) << 4) + (y & 15)] >> (~x & 7) & 1) == 0)
 				c = screenColor;
 			else {
-				c = content[3842 + (y >> 4) * 20 + (x >> 3)] & 15;
+				c = content[0xf02 + (y >> 4) * 20 + (x >> 3)] & 0xf;
 				if (c >= 8)
 					return false;
 			}
@@ -12461,7 +13083,7 @@ static bool RECOIL_DecodeBp(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodePic0(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 3890 || content[0] != 0 || content[1] != 13 || content[3876] != 150 || content[3877] != 23 || content[3879] != 140)
+	if (contentLength != 3890 || content[0] != 0 || content[1] != 0xd || content[0xf24] != 0x96 || content[0xf25] != 0x17 || content[0xf27] != 0x8c)
 		return false;
 	uint8_t colors[245];
 	if (RECOIL_ReadCompanionFile(self, filename, "PIC1", "pic1", colors, 245) != 244)
@@ -12475,16 +13097,16 @@ static bool RECOIL_DecodePic0(RECOIL *self, const char *filename, uint8_t const 
 				return false;
 			switch (content[2 + (charOffset << 4) + (y & 15)] >> (~x & 6) & 3) {
 			case 0:
-				c = content[3889] >> 4;
+				c = content[0xf31] >> 4;
 				break;
 			case 1:
-				c = content[3889] & 7;
+				c = content[0xf31] & 7;
 				break;
 			case 2:
 				c &= 7;
 				break;
 			default:
-				c = content[3888] >> 4;
+				c = content[0xf30] >> 4;
 				break;
 			}
 			self->pixels[y * 176 + x] = RECOIL_VIC20_PALETTE[c];
@@ -12495,18 +13117,18 @@ static bool RECOIL_DecodePic0(RECOIL *self, const char *filename, uint8_t const 
 
 static bool RECOIL_DecodeVic20Mg(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 4097 || content[0] != 241 || content[1] != 16 || content[2] != 12 || content[3] != 18 || content[4] != 216 || content[5] != 7 || content[6] != 158 || content[7] != 32 || content[8] != '8' || content[9] != '5' || content[10] != '8' || content[11] != '4' || content[12] != 0 || content[13] != 0 || content[14] != 0)
+	if (contentLength != 4097 || content[0] != 0xf1 || content[1] != 0x10 || content[2] != 0xc || content[3] != 0x12 || content[4] != 0xd8 || content[5] != 0x7 || content[6] != 0x9e || content[7] != 0x20 || content[8] != '8' || content[9] != '5' || content[10] != '8' || content[11] != '4' || content[12] != 0 || content[13] != 0 || content[14] != 0)
 		return false;
 	RECOIL_SetSize(self, 160, 192, RECOILResolution_VIC202X1, 1);
 	uint8_t palette[4];
-	palette[0] = (uint8_t) (content[16] >> 4);
-	palette[1] = (uint8_t) (content[16] & 7);
-	palette[3] = (uint8_t) (content[15] >> 4);
-	int invert = ~(content[16] >> 3) & 1;
+	palette[0] = (uint8_t) (content[0x10] >> 4);
+	palette[1] = (uint8_t) (content[0x10] & 7);
+	palette[3] = (uint8_t) (content[0xf] >> 4);
+	int invert = ~(content[0x10] >> 3) & 1;
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 160; x++) {
-			palette[2] = (uint8_t) (content[3857 + (y >> 4) * 10 + (x >> 4)] >> (x >> 1 & 4) & 15);
-			int b = content[17 + (x >> 3) * 192 + y];
+			palette[2] = (uint8_t) (content[0xf11 + (y >> 4) * 10 + (x >> 4)] >> (x >> 1 & 4) & 0xf);
+			int b = content[0x11 + (x >> 3) * 192 + y];
 			if (palette[2] >= 8) {
 				palette[2] &= 7;
 				b = b >> (~x & 6) & 3;
@@ -12525,26 +13147,26 @@ static bool RECOIL_DecodeP4i(RECOIL *self, uint8_t const *content, int contentLe
 {
 	switch (contentLength) {
 	case 10050:
-		if (RECOIL_IsStringAt(content, 1020, "MULT")) {
+		if (RECOIL_IsStringAt(content, 0x3fc, "MULT")) {
 			RECOIL_SetSize(self, 320, 200, RECOILResolution_C162X1, 1);
 			for (int y = 0; y < 200; y++) {
 				for (int x = 0; x < 320; x++) {
 					int offset = (y & ~7) * 40 + (x & ~7) + (y & 7);
-					int c = content[2050 + offset] >> (~x & 6) & 3;
+					int c = content[0x802 + offset] >> (~x & 6) & 3;
 					switch (c) {
 					case 0:
-						c = (content[1025] & 7) << 4 | content[1025] >> 4;
+						c = (content[0x401] & 7) << 4 | content[0x401] >> 4;
 						break;
 					case 1:
 						offset >>= 3;
-						c = (content[2 + offset] & 7) << 4 | content[1026 + offset] >> 4;
+						c = (content[2 + offset] & 7) << 4 | content[0x402 + offset] >> 4;
 						break;
 					case 2:
 						offset >>= 3;
-						c = (content[2 + offset] & 112) | (content[1026 + offset] & 15);
+						c = (content[2 + offset] & 0x70) | (content[0x402 + offset] & 0xf);
 						break;
 					default:
-						c = (content[1024] & 7) << 4 | content[1024] >> 4;
+						c = (content[0x400] & 7) << 4 | content[0x400] >> 4;
 						break;
 					}
 					self->pixels[y * 320 + x] = self->c16Palette[c];
@@ -12556,12 +13178,12 @@ static bool RECOIL_DecodeP4i(RECOIL *self, uint8_t const *content, int contentLe
 			for (int y = 0; y < 200; y++) {
 				for (int x = 0; x < 320; x++) {
 					int offset = (y & ~7) * 40 + (x & ~7) + (y & 7);
-					int c = content[2050 + offset] >> (~x & 7) & 1;
+					int c = content[0x802 + offset] >> (~x & 7) & 1;
 					offset >>= 3;
 					if (c == 0)
-						c = (content[2 + offset] & 112) | (content[1026 + offset] & 15);
+						c = (content[2 + offset] & 0x70) | (content[0x402 + offset] & 0xf);
 					else
-						c = (content[2 + offset] & 7) << 4 | content[1026 + offset] >> 4;
+						c = (content[2 + offset] & 7) << 4 | content[0x402 + offset] >> 4;
 					self->pixels[y * 320 + x] = self->c16Palette[c];
 				}
 			}
@@ -12571,7 +13193,7 @@ static bool RECOIL_DecodeP4i(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_SetSize(self, 256, 64, RECOILResolution_C162X1, 1);
 		for (int y = 0; y < 64; y++) {
 			for (int x = 0; x < 256; x++) {
-				static const uint8_t LOGO_COLORS[4] = { 0, 49, 81, 113 };
+				static const uint8_t LOGO_COLORS[4] = { 0, 0x31, 0x51, 0x71 };
 				int c = LOGO_COLORS[content[2 + ((x & ~7) << 3) + y] >> (~x & 6) & 3];
 				self->pixels[(y << 8) + x] = self->c16Palette[c];
 			}
@@ -12585,7 +13207,7 @@ static bool RECOIL_DecodeP4i(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeZs(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 1026 || content[0] != 176 || content[1] != 240)
+	if (contentLength != 1026 || content[0] != 0xb0 || content[1] != 0xf0)
 		return false;
 	RECOIL_SetSize(self, 256, 32, RECOILResolution_C641X1, 1);
 	for (int y = 0; y < 32; y++) {
@@ -12594,7 +13216,7 @@ static bool RECOIL_DecodeZs(RECOIL *self, uint8_t const *content, int contentLen
 			if (c < 113) {
 				c = content[3 + c * 9 + (y & 7)] >> (~x & 7) & 1;
 				if (c != 0)
-					c = 16777215;
+					c = 0xffffff;
 			}
 			else
 				c = 0;
@@ -12606,7 +13228,7 @@ static bool RECOIL_DecodeZs(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodeG(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 514 || content[0] != 66 || content[1] != 0)
+	if (contentLength != 514 || content[0] != 0x42 || content[1] != 0)
 		return false;
 	RECOIL_SetSize(self, 256, 16, RECOILResolution_C641X1, 1);
 	RECOIL_DecodeBlackAndWhiteFont(self, content, 2, 514, 8);
@@ -12660,7 +13282,7 @@ static bool RECOIL_DecodePrintfox(RECOIL *self, uint8_t const *content, int cont
 				if (b < 0)
 					return false;
 				for (int x = 0; x < 8; x++)
-					self->pixels[((((row << 3) + y) * columns + column) << 3) + x] = (b >> (7 - x) & 1) == 0 ? 16777215 : 0;
+					self->pixels[((((row << 3) + y) * columns + column) << 3) + x] = (b >> (7 - x) & 1) == 0 ? 0xffffff : 0;
 			}
 		}
 	}
@@ -12683,10 +13305,10 @@ static bool RECOIL_DecodeCle(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != 8194)
 		return false;
 	RECOIL_SetSize(self, 320, 200, RECOILResolution_C641X1, 1);
-	self->contentPalette[0] = self->c64Palette[content[8004] & 15];
+	self->contentPalette[0] = self->c64Palette[content[8004] & 0xf];
 	self->contentPalette[1] = self->c64Palette[content[8002] >> 4];
-	self->contentPalette[2] = self->c64Palette[content[8002] & 15];
-	self->contentPalette[3] = self->c64Palette[content[8003] & 15];
+	self->contentPalette[2] = self->c64Palette[content[8002] & 0xf];
+	self->contentPalette[3] = self->c64Palette[content[8003] & 0xf];
 	RECOIL_DecodeC64FourColor(self, content, 2, 0);
 	return true;
 }
@@ -12697,8 +13319,8 @@ static bool RECOIL_DecodeIle(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 48, RECOILResolution_C641X1, 2);
 	for (int i = 0; i < 4; i++)
-		self->contentPalette[i] = self->c64Palette[content[4094 + i] & (i < 3 ? 15 : 7)];
-	RECOIL_DecodeC64FourColor(self, content, 2050, 0);
+		self->contentPalette[i] = self->c64Palette[content[0xffe + i] & (i < 3 ? 0xf : 7)];
+	RECOIL_DecodeC64FourColor(self, content, 0x802, 0);
 	RECOIL_DecodeC64FourColor(self, content, 2, 1);
 	return RECOIL_ApplyBlend(self);
 }
@@ -12710,14 +13332,14 @@ static bool RECOIL_DecodeCfli(RECOIL *self, uint8_t const *content, int contentL
 	RECOIL_SetSize(self, 296, 200, RECOILResolution_C641X1, 1);
 	for (int y = 0; y < 200; y++) {
 		for (int x = 0; x < 296; x++)
-			self->pixels[y * 296 + x] = self->c64Palette[content[5 + ((y & 7) << 10) + (y & ~7) * 5 + (x >> 3)] >> ((~x & 1) << 2) & 15];
+			self->pixels[y * 296 + x] = self->c64Palette[content[5 + ((y & 7) << 10) + (y & ~7) * 5 + (x >> 3)] >> ((~x & 1) << 2) & 0xf];
 	}
 	return true;
 }
 
 static bool RECOIL_IsGodot(uint8_t const *content, int contentLength)
 {
-	return content[0] == 'G' && content[1] == 'O' && content[2] == 'D' && content[contentLength - 1] == 173;
+	return content[0] == 'G' && content[1] == 'O' && content[2] == 'D' && content[contentLength - 1] == 0xad;
 }
 
 static bool RECOIL_DecodeGodot(RECOIL *self, int width, int height, uint8_t const *content, int contentOffset, int contentLength, bool compressed)
@@ -12729,7 +13351,7 @@ static bool RECOIL_DecodeGodot(RECOIL *self, int width, int height, uint8_t cons
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = contentOffset;
 	rle.base.base.base.contentLength = contentLength;
-	rle.escape = 173;
+	rle.escape = 0xad;
 	for (int row = 0; row < height; row += 8) {
 		for (int column = 0; column < width; column += 8) {
 			for (int y = 0; y < 8; y++) {
@@ -12740,7 +13362,7 @@ static bool RECOIL_DecodeGodot(RECOIL *self, int width, int height, uint8_t cons
 						return false;
 					static const uint8_t BY_BRIGHTNESS[16] = { 0, 6, 9, 11, 2, 4, 8, 12, 14, 10, 5, 15, 3, 7, 13, 1 };
 					self->pixels[pixelsOffset++] = self->c64Palette[BY_BRIGHTNESS[b >> 4]];
-					self->pixels[pixelsOffset++] = self->c64Palette[BY_BRIGHTNESS[b & 15]];
+					self->pixels[pixelsOffset++] = self->c64Palette[BY_BRIGHTNESS[b & 0xf]];
 				}
 			}
 		}
@@ -12777,7 +13399,7 @@ static void RECOIL_DecodeC64HiresFrame(RECOIL *self, uint8_t const *content, int
 			}
 			else
 				v = -videoMatrixOffset;
-			c = c == 0 ? v & 15 : v >> 4;
+			c = c == 0 ? v & 0xf : v >> 4;
 			self->pixels[pixelsOffset + y * self->width + x] = self->c64Palette[c];
 		}
 	}
@@ -12824,7 +13446,7 @@ static bool RECOIL_DecodeIph(RECOIL *self, uint8_t const *content, int contentLe
 	case 9002:
 	case 9003:
 	case 9009:
-		return RECOIL_DecodeC64Hires(self, content, 2, 8002);
+		return RECOIL_DecodeC64Hires(self, content, 2, 0x1f42);
 	default:
 		return false;
 	}
@@ -12832,7 +13454,7 @@ static bool RECOIL_DecodeIph(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeHed(RECOIL *self, uint8_t const *content)
 {
-	return RECOIL_DecodeC64Hires(self, content, 2, 8194);
+	return RECOIL_DecodeC64Hires(self, content, 2, 0x2002);
 }
 
 static bool RECOIL_DecodeJj(RECOIL *self, uint8_t const *content, int contentLength)
@@ -12843,7 +13465,7 @@ static bool RECOIL_DecodeJj(RECOIL *self, uint8_t const *content, int contentLen
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = 2;
 	rle.base.base.base.contentLength = contentLength;
-	return RleStream_Unpack(&rle.base, unpacked, 0, 1, 9024) && RECOIL_DecodeC64Hires(self, unpacked, 1024, 0);
+	return RleStream_Unpack(&rle.base, unpacked, 0, 1, 9024) && RECOIL_DecodeC64Hires(self, unpacked, 0x400, 0);
 }
 
 static bool RECOIL_DecodeDd(RECOIL *self, uint8_t const *content, int contentLength)
@@ -12853,7 +13475,7 @@ static bool RECOIL_DecodeDd(RECOIL *self, uint8_t const *content, int contentLen
 	case 9217:
 	case 9218:
 	case 9346:
-		return RECOIL_DecodeC64Hires(self, content, 1026, 2);
+		return RECOIL_DecodeC64Hires(self, content, 0x402, 2);
 	default:
 		return RECOIL_DecodeJj(self, content, contentLength);
 	}
@@ -12866,7 +13488,7 @@ static int RECOIL_GetC64Multicolor(const RECOIL *self, uint8_t const *content, i
 		return background;
 	int charOffset = (y >> 3) * strideColumns + (x >> 3);
 	if (bottomBfli)
-		charOffset = (charOffset - 21) & 1023;
+		charOffset = (charOffset - 21) & 0x3ff;
 	switch (content[bitmapOffset + (charOffset << 3) + (y & 7)] >> (~x & 6) & 3) {
 	case 1:
 		return content[videoMatrixOffset + charOffset] >> 4;
@@ -12882,7 +13504,7 @@ static int RECOIL_GetC64Multicolor(const RECOIL *self, uint8_t const *content, i
 static void RECOIL_DecodeC64MulticolorLine(RECOIL *self, uint8_t const *content, int bitmapOffset, int videoMatrixOffset, int colorOffset, int background, bool bottomBfli, int y, int pixelsOffset, int width, int strideColumns)
 {
 	for (int x = 0; x < width; x++)
-		self->pixels[pixelsOffset + x] = self->c64Palette[RECOIL_GetC64Multicolor(self, content, bitmapOffset, videoMatrixOffset, colorOffset, background, bottomBfli, x, y, strideColumns) & 15];
+		self->pixels[pixelsOffset + x] = self->c64Palette[RECOIL_GetC64Multicolor(self, content, bitmapOffset, videoMatrixOffset, colorOffset, background, bottomBfli, x, y, strideColumns) & 0xf];
 }
 
 static void RECOIL_DecodeC64MulticolorFrame(RECOIL *self, uint8_t const *content, int bitmapOffset, int videoMatrixOffset, int colorOffset, int backgroundOffset, int pixelsOffset)
@@ -12901,17 +13523,17 @@ static bool RECOIL_DecodeC64Multicolor(RECOIL *self, uint8_t const *content, int
 
 static bool RECOIL_DecodeIpt(RECOIL *self, uint8_t const *content)
 {
-	return RECOIL_DecodeC64Multicolor(self, content, 2, 8002, 9002, 10002);
+	return RECOIL_DecodeC64Multicolor(self, content, 2, 0x1f42, 0x232a, 0x2712);
 }
 
 static bool RECOIL_DecodeOcp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 10018 && RECOIL_DecodeC64Multicolor(self, content, 2, 8002, 9018, 9003);
+	return contentLength == 10018 && RECOIL_DecodeC64Multicolor(self, content, 2, 0x1f42, 0x233a, 0x232b);
 }
 
 static bool RECOIL_DecodeBpl(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 10242 && RECOIL_DecodeC64Multicolor(self, content, 2, 8194, 9218, 8066);
+	return contentLength == 10242 && RECOIL_DecodeC64Multicolor(self, content, 2, 0x2002, 0x2402, 0x1f82);
 }
 
 static void RECOIL_DecodeC64MulticolorFliFrame(RECOIL *self, uint8_t const *content, int bitmapOffset, int videoMatrixOffset, int colorOffset, int background, bool bottomBfli, int pixelsOffset)
@@ -12960,14 +13582,14 @@ static bool RECOIL_DecodeAfl(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodePmg(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 9332 && RECOIL_DecodeC64Multicolor(self, content, 116, 8308, -8119, 8116);
+	return contentLength == 9332 && RECOIL_DecodeC64Multicolor(self, content, 0x74, 0x2074, -8119, 0x1fb4);
 }
 
 static bool RECOIL_DecodeKoa(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	switch (contentLength) {
 	case 10001:
-		return RECOIL_DecodeC64Multicolor(self, content, 0, 8000, 9000, 10000);
+		return RECOIL_DecodeC64Multicolor(self, content, 0, 0x1f40, 0x2328, 0x2710);
 	case 10003:
 	case 10006:
 		return RECOIL_DecodeIpt(self, content);
@@ -13013,7 +13635,7 @@ static bool RECOIL_DecodeDol(RECOIL *self, uint8_t const *content, int contentLe
 	case 10241:
 	case 10242:
 	case 10050:
-		return RECOIL_DecodeC64Multicolor(self, content, 2050, 1026, 2, 2026);
+		return RECOIL_DecodeC64Multicolor(self, content, 0x802, 0x402, 2, 0x7ea);
 	default:
 		return false;
 	}
@@ -13028,7 +13650,7 @@ static bool RECOIL_DecodeAmi(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = 2;
 	rle.base.base.base.contentLength = contentLength;
-	rle.escape = 194;
+	rle.escape = 0xc2;
 	return RECOIL_DecodeKoaPacked(self, &rle.base);
 }
 
@@ -13036,7 +13658,7 @@ static bool RECOIL_DecodeBdp(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength < 13)
 		return false;
-	if (content[2] == 2 && content[3] == 4 && content[4] == 16 && content[5] == 54 && content[6] == 48 && content[7] == 48) {
+	if (content[2] == 2 && content[3] == 4 && content[4] == 0x10 && content[5] == 0x36 && content[6] == 0x30 && content[7] == 0x30) {
 		UflStream rle;
 		UflStream_Construct(&rle);
 		rle.base.base.base.content = content;
@@ -13120,26 +13742,26 @@ static bool RECOIL_DecodeC64Shp(RECOIL *self, uint8_t const *content, int conten
 		rle.escape = content[3];
 		rle.base.base.base.contentOffset = 5;
 		break;
-	case 128:
+	case 0x80:
 		rle.escape = content[3];
 		rle.base.base.base.contentOffset = 4;
 		break;
-	case 167:
-		if (content[3] != 25)
+	case 0xa7:
+		if (content[3] != 0x19)
 			return false;
 		columns = 39;
 		rle.escape = content[4];
 		rle.base.base.base.contentOffset = 5;
 		break;
-	case 168:
+	case 0xa8:
 		height = content[3] << 3;
 		if (height == 0 || height > 200)
 			return false;
 		rle.escape = content[4];
 		rle.base.base.base.contentOffset = 5;
 		break;
-	case 232:
-		if (content[3] != 25)
+	case 0xe8:
+		if (content[3] != 0x19)
 			return false;
 		rle.escape = content[5];
 		rle.base.base.base.contentOffset = 6;
@@ -13158,12 +13780,12 @@ static bool RECOIL_DecodeC64Shp(RECOIL *self, uint8_t const *content, int conten
 		return false;
 	switch (content[2]) {
 	case 0:
-		rle.escape = 255;
+		rle.escape = 0xff;
 		break;
-	case 232:
-		if (Stream_ReadByte(&rle.base.base.base) != 255)
+	case 0xe8:
+		if (Stream_ReadByte(&rle.base.base.base) != 0xff)
 			return false;
-		rle.escape = 216;
+		rle.escape = 0xd8;
 		break;
 	default:
 		if (rle.base.base.base.contentOffset != contentLength)
@@ -13186,30 +13808,30 @@ static bool RECOIL_DecodeC64HiresInterlace(RECOIL *self, uint8_t const *content,
 
 static bool RECOIL_DecodeIhe(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 16194 && RECOIL_DecodeC64HiresInterlace(self, content, 2, -12, 8194, -12);
+	return contentLength == 16194 && RECOIL_DecodeC64HiresInterlace(self, content, 2, -12, 0x2002, -12);
 }
 
 static bool RECOIL_DecodeHlf(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 24578 && RECOIL_DecodeC64HiresInterlace(self, content, 2, 10242, 16386, 9218);
+	return contentLength == 24578 && RECOIL_DecodeC64HiresInterlace(self, content, 2, 0x2802, 0x4002, 0x2402);
 }
 
 static bool RECOIL_DecodeHle(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 32770 && RECOIL_DecodeC64HiresInterlace(self, content, 2, 8194, 24578, 16386);
+	return contentLength == 32770 && RECOIL_DecodeC64HiresInterlace(self, content, 2, 0x2002, 0x6002, 0x4002);
 }
 
 static bool RECOIL_DecodeVhi(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	if (contentLength == 17389)
-		return RECOIL_DecodeC64HiresInterlace(self, content, 2, 16386, 8194, 16386);
+		return RECOIL_DecodeC64HiresInterlace(self, content, 2, 0x4002, 0x2002, 0x4002);
 	uint8_t unpacked[17384];
 	VhiStream rle;
 	VhiStream_Construct(&rle);
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = 2;
 	rle.base.base.base.contentLength = contentLength;
-	return RleStream_Unpack(&rle.base, unpacked, 0, 1, 17384) && RECOIL_DecodeC64HiresInterlace(self, unpacked, 0, 16384, 8192, 16384);
+	return RleStream_Unpack(&rle.base, unpacked, 0, 1, 17384) && RECOIL_DecodeC64HiresInterlace(self, unpacked, 0, 0x4000, 0x2000, 0x4000);
 }
 
 static bool RECOIL_DecodeMciLike(RECOIL *self, uint8_t const *content, int bitmap1Offset, int videoMatrix1Offset, int bitmap2Offset, int videoMatrix2Offset, int colorOffset, int backgroundOffset, int shift)
@@ -13223,12 +13845,12 @@ static bool RECOIL_DecodeMciLike(RECOIL *self, uint8_t const *content, int bitma
 
 static bool RECOIL_DecodeFp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 19266 && RECOIL_DecodeMciLike(self, content, 3074, 1026, 11266, 2050, 2, 11074, 1);
+	return contentLength == 19266 && RECOIL_DecodeMciLike(self, content, 0xc02, 0x402, 0x2c02, 0x802, 2, 0x2b42, 1);
 }
 
 static bool RECOIL_DecodeMciUnpacked(RECOIL *self, uint8_t const *content)
 {
-	return RECOIL_DecodeMciLike(self, content, 1026, 2, 9218, 17410, 18434, 1002, 1);
+	return RECOIL_DecodeMciLike(self, content, 0x402, 2, 0x2402, 0x4402, 0x4802, 0x3ea, 1);
 }
 
 static bool RECOIL_DecodeMci(RECOIL *self, uint8_t const *content, int contentLength)
@@ -13249,7 +13871,7 @@ static bool RECOIL_DecodeDrz(RECOIL *self, uint8_t const *content, int contentLe
 {
 	uint8_t unpacked[10051];
 	uint8_t const *source = DrpStream_UnpackFile(content, contentLength, "DRAZPAINT 1.4", unpacked, 10051);
-	return source != NULL && RECOIL_DecodeC64Multicolor(self, source, 2050, 1026, 2, 10050);
+	return source != NULL && RECOIL_DecodeC64Multicolor(self, source, 0x802, 0x402, 2, 0x2742);
 }
 
 static bool RECOIL_DecodeDrl(RECOIL *self, uint8_t const *content, int contentLength)
@@ -13258,8 +13880,8 @@ static bool RECOIL_DecodeDrl(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t const *source = DrpStream_UnpackFile(content, contentLength, "DRAZLACE! 1.0", unpacked, 18242);
 	if (source == NULL)
 		return false;
-	int shift = source[10052];
-	return shift <= 1 && RECOIL_DecodeMciLike(self, source, 2050, 1026, 10242, 1026, 2, 10050, shift);
+	int shift = source[0x2744];
+	return shift <= 1 && RECOIL_DecodeMciLike(self, source, 0x802, 0x402, 0x2802, 0x402, 2, 0x2742, shift);
 }
 
 static void RECOIL_DecodeMleFrame(RECOIL *self, uint8_t const *content, int contentOffset, int pixelsOffset)
@@ -13297,13 +13919,13 @@ static bool RECOIL_DecodeHcb(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 296, 200, RECOILResolution_C642X1, 1);
 	for (int y = 0; y < 200; y++)
-		RECOIL_DecodeC64MulticolorLine(self, content, 4122, 2053 + ((y & 4) << 8), 2053 + ((y & 4) << 8), content[12098 + (y >> 2)], false, y, y * 296, 296, 40);
+		RECOIL_DecodeC64MulticolorLine(self, content, 4122, 2053 + ((y & 4) << 8), 2053 + ((y & 4) << 8), content[0x2f42 + (y >> 2)], false, y, y * 296, 296, 40);
 	return true;
 }
 
 static bool RECOIL_DecodeFed(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 17665 && RECOIL_DecodeC64MulticolorFliBars(self, content, 9474, 1282, 258, 8);
+	return contentLength == 17665 && RECOIL_DecodeC64MulticolorFliBars(self, content, 0x2502, 0x502, 0x102, 8);
 }
 
 static bool RECOIL_DecodeHimUnpacked(RECOIL *self, uint8_t const *content)
@@ -13315,11 +13937,11 @@ static bool RECOIL_DecodeHimUnpacked(RECOIL *self, uint8_t const *content)
 
 static bool RECOIL_DecodeHim(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 18 || content[0] != 0 || content[1] != 64)
+	if (contentLength < 18 || content[0] != 0 || content[1] != 0x40)
 		return false;
-	if (content[3] == 255)
+	if (content[3] == 0xff)
 		return contentLength == 16385 && RECOIL_DecodeHimUnpacked(self, content);
-	if (content[2] + (content[3] << 8) != 16381 + contentLength || content[4] != 242 || content[5] != 127)
+	if (content[2] + (content[3] << 8) != 16381 + contentLength || content[4] != 0xf2 || content[5] != 0x7f)
 		return false;
 	uint8_t unpacked[16372];
 	HimStream rle;
@@ -13358,7 +13980,7 @@ static bool RECOIL_DecodeFli(RECOIL *self, uint8_t const *content, int contentLe
 	switch (contentLength) {
 	case 17218:
 	case 17409:
-		return RECOIL_DecodeC64MulticolorFli(self, content, 9218, 1026, 2, 0);
+		return RECOIL_DecodeC64MulticolorFli(self, content, 0x2402, 0x402, 2, 0);
 	default:
 		return false;
 	}
@@ -13374,7 +13996,7 @@ static bool RECOIL_DecodeFbi(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.base.content = content;
 	rle.base.base.base.base.contentOffset = contentLength;
 	rle.base.escape = content[2];
-	return RleStream_UnpackBackwards(&rle.base.base, unpacked, 0, 17215) && RECOIL_DecodeC64MulticolorFli(self, unpacked, 9216, 1024, 0, 0);
+	return RleStream_UnpackBackwards(&rle.base.base, unpacked, 0, 17215) && RECOIL_DecodeC64MulticolorFli(self, unpacked, 0x2400, 0x400, 0, 0);
 }
 
 static bool RECOIL_DecodeBml(RECOIL *self, uint8_t const *content, int contentLength)
@@ -13383,7 +14005,7 @@ static bool RECOIL_DecodeBml(RECOIL *self, uint8_t const *content, int contentLe
 	case 17474:
 	case 17665:
 	case 17666:
-		return RECOIL_DecodeC64MulticolorFliBars(self, content, 9474, 1282, 258, 2);
+		return RECOIL_DecodeC64MulticolorFliBars(self, content, 0x2502, 0x502, 0x102, 2);
 	default:
 		if (contentLength < 5)
 			return false;
@@ -13393,7 +14015,7 @@ static bool RECOIL_DecodeBml(RECOIL *self, uint8_t const *content, int contentLe
 		rle.base.base.base.base.content = content;
 		rle.base.base.base.base.contentOffset = contentLength;
 		rle.base.escape = content[2];
-		return RleStream_UnpackBackwards(&rle.base.base, unpacked, 0, 17471) && RECOIL_DecodeC64MulticolorFliBars(self, unpacked, 9472, 1280, 256, 0);
+		return RleStream_UnpackBackwards(&rle.base.base, unpacked, 0, 17471) && RECOIL_DecodeC64MulticolorFliBars(self, unpacked, 0x2500, 0x500, 0x100, 0);
 	}
 }
 
@@ -13403,14 +14025,14 @@ static bool RECOIL_DecodeEmc(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 296, 192, RECOILResolution_C642X1, 1);
 	for (int y = 0; y < 192; y++)
-		RECOIL_DecodeC64MulticolorLine(self, content, 8218, 5 + (((y + 4) & 7) << 10), 16389, content[17411], false, y + 4, y * 296, 296, 40);
+		RECOIL_DecodeC64MulticolorLine(self, content, 8218, 5 + (((y + 4) & 7) << 10), 16389, content[0x4403], false, y + 4, y * 296, 296, 40);
 	return true;
 }
 
 static bool RECOIL_DecodeFlm(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	if (contentLength == 17410)
-		return RECOIL_DecodeC64MulticolorFli(self, content, 9218, 1026, 2, content[17281]);
+		return RECOIL_DecodeC64MulticolorFli(self, content, 0x2402, 0x402, 2, content[0x4381]);
 	if (contentLength < 6)
 		return false;
 	uint8_t unpacked[17280];
@@ -13423,7 +14045,7 @@ static bool RECOIL_DecodeFlm(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	for (int i = 0; i < 1000; i++) {
 		if (unpacked[i] != 0)
-			return RECOIL_DecodeC64MulticolorFli(self, unpacked, 9216, 1024, 0, unpacked[17279]);
+			return RECOIL_DecodeC64MulticolorFli(self, unpacked, 0x2400, 0x400, 0, unpacked[0x437f]);
 	}
 	RECOIL_SetSize(self, 296, 200, RECOILResolution_C641X1, 1);
 	RECOIL_DecodeC64HiresFrame(self, unpacked, 9240, 1027, true, 40, 0);
@@ -13436,7 +14058,7 @@ static bool RECOIL_DecodeFfli(RECOIL *self, uint8_t const *content, int contentL
 		return false;
 	RECOIL_SetSize(self, 296, 200, RECOILResolution_C642X1, 2);
 	RECOIL_DecodeC64MulticolorFliBarsFrame(self, content, 9499, 1286, 262, 3, 0);
-	RECOIL_DecodeC64MulticolorFliBarsFrame(self, content, 9499, 17670, 262, 25859, 59200);
+	RECOIL_DecodeC64MulticolorFliBarsFrame(self, content, 9499, 17670, 262, 0x6503, 59200);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -13451,14 +14073,14 @@ static bool RECOIL_DecodeIfli(RECOIL *self, uint8_t const *content, int bitmap1O
 
 static bool RECOIL_DecodePpUnpacked(RECOIL *self, uint8_t const *content)
 {
-	return RECOIL_DecodeIfli(self, content, 9218, 25602, 1026, 17410, 2, content[17281]);
+	return RECOIL_DecodeIfli(self, content, 0x2402, 0x6402, 0x402, 0x4402, 2, content[0x4381]);
 }
 
 static bool RECOIL_DecodePp(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	if (contentLength < 8)
 		return false;
-	if (content[2] == 16 && content[3] == 16 && content[4] == 16) {
+	if (content[2] == 0x10 && content[3] == 0x10 && content[4] == 0x10) {
 		uint8_t unpacked[33602];
 		CmpStream rle;
 		CmpStream_Construct(&rle);
@@ -13473,7 +14095,7 @@ static bool RECOIL_DecodePp(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodeFunUnpacked(RECOIL *self, uint8_t const *content)
 {
-	return RECOIL_DecodeIfli(self, content, 8210, 25594, 18, 17402, 16402, 0);
+	return RECOIL_DecodeIfli(self, content, 0x2012, 0x63fa, 0x12, 0x43fa, 0x4012, 0);
 }
 
 static bool RECOIL_DecodeC64Fun(RECOIL *self, uint8_t const *content, int contentLength)
@@ -13496,7 +14118,7 @@ static bool RECOIL_DecodeC64Fun(RECOIL *self, uint8_t const *content, int conten
 static void RECOIL_DecodeGunFrame(RECOIL *self, uint8_t const *content, int bitmapOffset, int videoMatrixOffset, int pixelsOffset)
 {
 	for (int y = 0; y < 200; y++) {
-		int background = content[y < 177 ? 16209 + y : y < 197 ? 18233 + y : 18429];
+		int background = content[y < 177 ? 0x3f51 + y : y < 197 ? 18233 + y : 0x47fd];
 		RECOIL_DecodeC64MulticolorLine(self, content, bitmapOffset + 24, videoMatrixOffset + 3 + ((y & 7) << 10), 16389, background, false, y, pixelsOffset + y * 296, 296, 40);
 	}
 }
@@ -13506,9 +14128,9 @@ static bool RECOIL_DecodeGun(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != 33602 && contentLength != 33603)
 		return false;
 	RECOIL_SetSize(self, 296, 200, RECOILResolution_C641X1, 2);
-	RECOIL_DecodeGunFrame(self, content, 8194, 2, 0);
+	RECOIL_DecodeGunFrame(self, content, 0x2002, 2, 0);
 	self->leftSkip = -1;
-	RECOIL_DecodeGunFrame(self, content, 25602, 17410, 59200);
+	RECOIL_DecodeGunFrame(self, content, 0x6402, 0x4402, 59200);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -13518,7 +14140,7 @@ static bool RECOIL_DecodeBfli(RECOIL *self, uint8_t const *content, int contentL
 		return false;
 	RECOIL_SetSize(self, 296, 400, RECOILResolution_C642X1, 1);
 	RECOIL_DecodeC64MulticolorFliFrame(self, content, 9243, 1030, 6, 0, false, 0);
-	RECOIL_DecodeC64MulticolorFliFrame(self, content, 25603, 17411, 3, 0, true, 59200);
+	RECOIL_DecodeC64MulticolorFliFrame(self, content, 0x6403, 0x4403, 3, 0, true, 59200);
 	return true;
 }
 
@@ -13531,26 +14153,26 @@ static bool RECOIL_DecodeLp3(RECOIL *self, uint8_t const *content, int contentLe
 	default:
 		return false;
 	}
-	if (content[0] != 0 || content[1] != 24)
+	if (content[0] != 0 || content[1] != 0x18)
 		return false;
 	RECOIL_SetSize(self, 320, 400, RECOILResolution_C642X1, 1);
 	uint8_t colors[4];
 	if (contentLength == 4174) {
-		colors[0] = (uint8_t) (content[2045] & 15);
-		colors[1] = (uint8_t) (content[2047] & 15);
-		colors[2] = (uint8_t) (content[2048] & 15);
+		colors[0] = (uint8_t) (content[2045] & 0xf);
+		colors[1] = (uint8_t) (content[2047] & 0xf);
+		colors[2] = (uint8_t) (content[2048] & 0xf);
 		colors[3] = (uint8_t) (content[2046] & 7);
 	}
 	else {
 		colors[0] = 0;
-		colors[1] = 10;
+		colors[1] = 0xa;
 		colors[2] = 2;
 		colors[3] = 1;
 	}
 	for (int y = 0; y < 400; y++) {
 		for (int x = 0; x < 320; x++) {
 			int c = content[2 + (y >> 3) * 40 + (x >> 3)];
-			c = content[2050 + (c << 3) + (y & 7)] >> (~x & 6) & 3;
+			c = content[0x802 + (c << 3) + (y & 7)] >> (~x & 6) & 3;
 			self->pixels[y * 320 + x] = self->c64Palette[colors[c]];
 		}
 	}
@@ -13599,7 +14221,7 @@ static bool RECOIL_DecodeMil(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	switch (content[7]) {
 	case 0:
-		return contentLength == 10022 && RECOIL_DecodeC64Multicolor(self, content, 2022, 22, 1022, 8);
+		return contentLength == 10022 && RECOIL_DecodeC64Multicolor(self, content, 0x7e6, 0x16, 0x3fe, 8);
 	case 1:
 		return RECOIL_DecodeMilPacked(self, content, contentLength, true);
 	case 2:
@@ -13645,7 +14267,7 @@ static bool RECOIL_DecodeVic(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeA(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 8130 || content[0] != 66 || content[1] != 0)
+	if (contentLength != 8130 || content[0] != 0x42 || content[1] != 0)
 		return false;
 	RECOIL_SetSize(self, 416, 182, RECOILResolution_C642X1, 1);
 	for (int y = 0; y < 182; y++) {
@@ -13663,7 +14285,7 @@ static bool RECOIL_DecodeA(RECOIL *self, uint8_t const *content, int contentLeng
 							c = 0;
 							break;
 						case 2:
-							c = content[spriteOffset + 63] & 15;
+							c = content[spriteOffset + 63] & 0xf;
 							break;
 						case 3:
 							c = 1;
@@ -13693,14 +14315,14 @@ static bool RECOIL_DecodeSpd(RECOIL *self, uint8_t const *content, int contentLe
 			return false;
 	}
 	else {
-		if ((contentLength & 63) != 3 || content[0] > 15 || content[1] > 15 || content[2] > 15)
+		if ((contentLength & 63) != 3 || content[0] > 0xf || content[1] > 0xf || content[2] > 0xf)
 			return false;
 		headerLength = 0;
 		spriteCount = contentLength >> 6;
 	}
 	RECOILResolution resolution = RECOILResolution_C642X1;
 	for (int spriteNo = 0; spriteNo < spriteCount; spriteNo++) {
-		if (content[headerLength + 66 + (spriteNo << 6)] < 128) {
+		if (content[headerLength + 66 + (spriteNo << 6)] < 0x80) {
 			resolution = RECOILResolution_C641X1;
 			break;
 		}
@@ -13728,7 +14350,7 @@ static bool RECOIL_DecodeSpd(RECOIL *self, uint8_t const *content, int contentLe
 					if (spriteNo < spriteCount) {
 						int spriteOffset = 3 + (spriteNo << 6);
 						int b = content[headerLength + spriteOffset + row * 3 + (column >> 3)];
-						if (content[headerLength + spriteOffset + 63] < 128) {
+						if (content[headerLength + spriteOffset + 63] < 0x80) {
 							if ((b >> (~column & 7) & 1) != 0)
 								c = spriteOffset + 63;
 						}
@@ -13750,7 +14372,7 @@ static bool RECOIL_DecodeSpd(RECOIL *self, uint8_t const *content, int contentLe
 					}
 				}
 			}
-			self->pixels[y * width + x] = self->c64Palette[content[headerLength + c] & 15];
+			self->pixels[y * width + x] = self->c64Palette[content[headerLength + c] & 0xf];
 		}
 	}
 	return true;
@@ -13758,7 +14380,7 @@ static bool RECOIL_DecodeSpd(RECOIL *self, uint8_t const *content, int contentLe
 
 static int RECOIL_GetAtari8Gr0Pixel(uint8_t const *font, int fontOffset, int ch, int x, int y)
 {
-	return (font[fontOffset + ((ch & 127) << 3) + (y & 7)] >> (~x & 7) ^ ch >> 7) & 1;
+	return (font[fontOffset + ((ch & 0x7f) << 3) + (y & 7)] >> (~x & 7) ^ ch >> 7) & 1;
 }
 
 static bool RECOIL_DecodePetScreenCustom(RECOIL *self, uint8_t const *content, int screenOffset, int fontOffset, uint8_t const *colors, int colorsOffset, int background, int columns, int rows)
@@ -13777,7 +14399,7 @@ static bool RECOIL_DecodePetScreenCustom(RECOIL *self, uint8_t const *content, i
 				c = background;
 			else
 				c = colors[colorsOffset + offset];
-			self->pixels[y * width + x] = self->c64Palette[c & 15];
+			self->pixels[y * width + x] = self->c64Palette[c & 0xf];
 		}
 	}
 	return true;
@@ -13792,9 +14414,9 @@ static bool RECOIL_DecodePet(RECOIL *self, uint8_t const *content, int contentLe
 {
 	switch (contentLength) {
 	case 2026:
-		return RECOIL_DecodePetScreen(self, content, 2, 1026, content[1003], 40, 25);
+		return RECOIL_DecodePetScreen(self, content, 2, 0x402, content[0x3eb], 40, 25);
 	case 4105:
-		return content[0] == 208 && content[1] == 197 && content[2] == 212 && content[3] == '2' && RECOIL_DecodePetScreenCustom(self, content, 55, 2057, content, 1055, content[2056], 40, 25);
+		return content[0] == 0xd0 && content[1] == 0xc5 && content[2] == 0xd4 && content[3] == '2' && RECOIL_DecodePetScreenCustom(self, content, 0x37, 0x809, content, 0x41f, content[0x808], 40, 25);
 	default:
 		return false;
 	}
@@ -13802,7 +14424,7 @@ static bool RECOIL_DecodePet(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodePdr(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 2029 && RECOIL_DecodePetScreen(self, content, 5, 1029, content[3], 40, 25);
+	return contentLength == 2029 && RECOIL_DecodePetScreen(self, content, 5, 0x405, content[3], 40, 25);
 }
 
 static bool RECOIL_DecodePbot(RECOIL *self, uint8_t const *content, int contentLength)
@@ -13836,8 +14458,7 @@ static bool RECOIL_DecodeCgx(RECOIL *self, uint8_t const *content, int contentLe
 	int frameColumns = 0;
 	while (contentOffset + 8 <= contentLength) {
 		int chunkLength = RECOIL_Get32LittleEndian(content, contentOffset + 4);
-		int nextChunkOffset = contentOffset + 8 + chunkLength;
-		if (nextChunkOffset < 0 || nextChunkOffset > contentLength)
+		if (chunkLength < 0 || chunkLength > contentLength - contentOffset - 8)
 			return false;
 		if (RECOIL_IsStringAt(content, contentOffset, "FRMT") && chunkLength == 12) {
 			matrixRows = content[contentOffset + 8];
@@ -13868,7 +14489,7 @@ static bool RECOIL_DecodeCgx(RECOIL *self, uint8_t const *content, int contentLe
 		}
 		else if (!RECOIL_IsStringAt(content, contentOffset, "META"))
 			return false;
-		contentOffset = nextChunkOffset;
+		contentOffset = contentOffset + 8 + chunkLength;
 	}
 	return false;
 }
@@ -13881,8 +14502,8 @@ static bool RECOIL_DecodeFpr(RECOIL *self, uint8_t const *content, int contentLe
 	for (int y = 0; y < 200; y++) {
 		for (int x = 0; x < 320; x++) {
 			int offset = (y >> 3) * 40 + (x >> 3);
-			int c = x < 24 ? 255 : content[2178 + offset + ((y & 7) << 10)];
-			switch (content[10370 + (offset << 3) + (y & 7)] >> (~x & 6) & 3) {
+			int c = x < 24 ? 0xff : content[0x882 + offset + ((y & 7) << 10)];
+			switch (content[0x2882 + (offset << 3) + (y & 7)] >> (~x & 6) & 3) {
 			case 0:
 				c = 0;
 				break;
@@ -13890,7 +14511,7 @@ static bool RECOIL_DecodeFpr(RECOIL *self, uint8_t const *content, int contentLe
 				c >>= 4;
 				break;
 			case 3:
-				c = x < 24 ? content[898 + y] >> 4 : content[1154 + offset];
+				c = x < 24 ? content[0x382 + y] >> 4 : content[0x482 + offset];
 				break;
 			default:
 				break;
@@ -13898,19 +14519,19 @@ static bool RECOIL_DecodeFpr(RECOIL *self, uint8_t const *content, int contentLe
 			if (x < 24) {
 				switch (content[2 + (((((y + 1) & 2) != 0 ? 5 : 0) + y / 42) << 6) + (y >> 1) % 21 * 3 + (x >> 3)] >> (~x & 6) & 3) {
 				case 1:
-					c = content[642 + y];
+					c = content[0x282 + y];
 					break;
 				case 2:
-					c = content[1098];
+					c = content[0x44a];
 					break;
 				case 3:
-					c = content[1099];
+					c = content[0x44b];
 					break;
 				default:
 					break;
 				}
 			}
-			self->pixels[y * 320 + x] = self->c64Palette[c & 15];
+			self->pixels[y * 320 + x] = self->c64Palette[c & 0xf];
 		}
 	}
 	return true;
@@ -13933,7 +14554,7 @@ static bool RECOIL_DecodeCtm(RECOIL *self, uint8_t const *content, int contentLe
 	int tileCount = tiles ? content[12] + (content[13] << 8) + 1 : 0;
 	int tileWidth = tiles ? content[14] : 1;
 	int tileHeight = tiles ? content[15] : 1;
-	if (tileWidth == 0 || tileHeight == 0)
+	if (tileWidth == 0 || tileHeight == 0 || (tileCount != 0 && tileWidth * tileHeight > 0x3fffffff / tileCount))
 		return false;
 	int mapWidth = content[16] | content[17] << 8;
 	int mapHeight = content[18] | content[19] << 8;
@@ -14003,10 +14624,10 @@ static void RECOIL_DecodeEshFrame(RECOIL *self, uint8_t const *content, int bitm
 			int column = x >> 3;
 			int c;
 			if ((content[spriteOffset + (((y / 21 << 3) + column / 3) << 6) + y % 21 * 3 + column % 3] >> bit & 1) != 0)
-				c = content[20443 + column / 3];
+				c = content[0x4fdb + column / 3];
 			else {
 				int offset = (y & ~7) * 3 + column;
-				c = content[19843 + offset] >> ((content[bitmapOffset + (offset << 3) + (y & 7)] >> bit & 1) << 2);
+				c = content[0x4d83 + offset] >> ((content[bitmapOffset + (offset << 3) + (y & 7)] >> bit & 1) << 2);
 			}
 			self->pixels[pixelsOffset + y * 192 + x] = self->c64Palette[c & 15];
 		}
@@ -14016,8 +14637,8 @@ static void RECOIL_DecodeEshFrame(RECOIL *self, uint8_t const *content, int bitm
 static bool RECOIL_DecodeEshUnpacked(RECOIL *self, uint8_t const *content)
 {
 	RECOIL_SetSize(self, 192, 200, RECOILResolution_C641X1, 2);
-	RECOIL_DecodeEshFrame(self, content, 3, 9603, 0);
-	RECOIL_DecodeEshFrame(self, content, 4803, 14723, 38400);
+	RECOIL_DecodeEshFrame(self, content, 3, 0x2583, 0);
+	RECOIL_DecodeEshFrame(self, content, 0x12c3, 0x3983, 38400);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -14046,14 +14667,14 @@ static bool RECOIL_DecodeShx(RECOIL *self, uint8_t const *content, int contentLe
 				int column = x >> 3;
 				int spriteInLine = column / 3;
 				int spriteNo = ((y - 1) & 7) * 15 + spriteInLine;
-				if (spriteNo < 105)
+				if (spriteNo < 0x69)
 					spriteNo += ((spriteInLine + 1) >> 1) * 3;
 				int c;
-				if ((content[8194 + (spriteNo << 6) + y % 21 * 3 + column % 3] >> bit & 1) != 0)
-					c = content[1003];
+				if ((content[0x2002 + (spriteNo << 6) + y % 21 * 3 + column % 3] >> bit & 1) != 0)
+					c = content[0x3eb];
 				else {
 					int offset = (y & ~7) * 5 + column;
-					c = content[13 + ((y & 7) << 10) + offset] >> ((content[8282 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
+					c = content[13 + ((y & 7) << 10) + offset] >> ((content[0x205a + (offset << 3) + (y & 7)] >> bit & 1) << 2);
 				}
 				self->pixels[y * 144 + x] = self->c64Palette[c & 15];
 			}
@@ -14077,9 +14698,9 @@ static bool RECOIL_DecodeShx(RECOIL *self, uint8_t const *content, int contentLe
 			int offset = y * 18 + (x >> 3);
 			int c;
 			if ((unpacked[offset] >> bit & 1) != 0)
-				c = unpacked[3025];
+				c = unpacked[0xbd1];
 			else
-				c = unpacked[6144 + offset] >> ((unpacked[3072 + offset] >> bit & 1) << 2);
+				c = unpacked[0x1800 + offset] >> ((unpacked[0xc00 + offset] >> bit & 1) << 2);
 			self->pixels[y * 144 + x] = self->c64Palette[c & 15];
 		}
 	}
@@ -14095,13 +14716,13 @@ static int RECOIL_GetShsPixel(uint8_t const *content, int x, int y)
 		int spriteInLine = spriteColumn / 3;
 		int spriteY = y - 17;
 		int spriteOffset = (((spriteInLine << 3) + spriteY / 21) << 6) + spriteY % 21 * 3 + spriteColumn % 3;
-		if ((content[10242 + spriteOffset] >> bit & 1) != 0)
-			return content[8006 + spriteInLine] & 15;
-		if ((content[8194 + spriteOffset] >> bit & 1) != 0)
-			return content[8002 + spriteInLine] & 15;
+		if ((content[0x2802 + spriteOffset] >> bit & 1) != 0)
+			return content[0x1f46 + spriteInLine] & 15;
+		if ((content[0x2002 + spriteOffset] >> bit & 1) != 0)
+			return content[0x1f42 + spriteInLine] & 15;
 	}
 	int offset = (y >> 3) * 40 + column;
-	return content[13314 + offset] >> ((content[2 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
+	return content[0x3402 + offset] >> ((content[2 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
 }
 
 static bool RECOIL_DecodeShs(RECOIL *self, uint8_t const *content, int contentLength)
@@ -14164,16 +14785,16 @@ static bool RECOIL_UnpackSh(uint8_t const *content, int contentLength, uint8_t *
 static bool RECOIL_DecodeSh1(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	if (contentLength == 14770)
-		return RECOIL_DecodeSh1Unpacked(self, content, 6690, 448, 40, 4530, 2482, 430, 426, 2);
+		return RECOIL_DecodeSh1Unpacked(self, content, 0x1a22, 0x1c0, 40, 0x11b2, 0x9b2, 0x1ae, 0x1aa, 2);
 	uint8_t unpacked[6304];
-	return RECOIL_UnpackSh(content, contentLength, unpacked, 6304) && RECOIL_DecodeSh1Unpacked(self, unpacked, 0, 6048, 12, 4032, 2016, 6300, 6300, 0);
+	return RECOIL_UnpackSh(content, contentLength, unpacked, 6304) && RECOIL_DecodeSh1Unpacked(self, unpacked, 0, 0x17a0, 12, 0xfc0, 0x7e0, 0x189c, 0x189c, 0);
 }
 
 static bool RECOIL_DecodeShiUnpacked(RECOIL *self, uint8_t const *content)
 {
 	RECOIL_SetSize(self, 96, 200, RECOILResolution_C641X1, 2);
-	RECOIL_DecodeSh1Frame(self, content, 3, 15043, 12, 4803, 5059, 15343, 15347, 3, 0);
-	RECOIL_DecodeSh1Frame(self, content, 2403, 15043, 12, 9923, 10179, 15343, 15347, 3, 19200);
+	RECOIL_DecodeSh1Frame(self, content, 0x3, 0x3ac3, 12, 0x12c3, 0x13c3, 0x3bef, 0x3bf3, 3, 0);
+	RECOIL_DecodeSh1Frame(self, content, 0x963, 0x3ac3, 12, 0x26c3, 0x27c3, 0x3bef, 0x3bf3, 3, 19200);
 	return RECOIL_ApplyBlend(self);
 }
 
@@ -14197,7 +14818,7 @@ static bool RECOIL_DecodeSuperHires2(RECOIL *self, uint8_t const *content, int b
 		for (int x = 0; x < 192; x++) {
 			int bit = ~x & 7;
 			int c;
-			if (y >= spritesY && (content[spritesOffset + (spritesOffset == 4032 ? (x >> 3) * 168 + y : RECOIL_GetShSpriteOffset(x, y - spritesY, 3))] >> bit & 1) != 0)
+			if (y >= spritesY && (content[spritesOffset + (spritesOffset == 0xfc0 ? (x >> 3) * 168 + y : RECOIL_GetShSpriteOffset(x, y - spritesY, 3))] >> bit & 1) != 0)
 				c = content[spriteColorsOffset + x / 24];
 			else {
 				int offset = (y >> 3) * screenStride + (x >> 3);
@@ -14212,9 +14833,9 @@ static bool RECOIL_DecodeSuperHires2(RECOIL *self, uint8_t const *content, int b
 static bool RECOIL_DecodeSh2(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	if (contentLength == 14770)
-		return RECOIL_DecodeSuperHires2(self, content, 6642, 442, 40, 2482, 0, 426);
+		return RECOIL_DecodeSuperHires2(self, content, 0x19f2, 0x1ba, 40, 0x9b2, 0, 0x1aa);
 	uint8_t unpacked[8576];
-	return RECOIL_UnpackSh(content, contentLength, unpacked, 8576) && RECOIL_DecodeSuperHires2(self, unpacked, 0, 8064, 24, 4032, 0, 8568);
+	return RECOIL_UnpackSh(content, contentLength, unpacked, 8576) && RECOIL_DecodeSuperHires2(self, unpacked, 0, 0x1f80, 24, 0xfc0, 0, 0x2178);
 }
 
 static int RECOIL_GetShe1Pixel(uint8_t const *content, int x, int y)
@@ -14222,13 +14843,13 @@ static int RECOIL_GetShe1Pixel(uint8_t const *content, int x, int y)
 	int bit = ~x & 7;
 	if (y < 84) {
 		int spriteOffset = RECOIL_GetShSpriteOffset(x, y, 3);
-		if ((content[1446 + spriteOffset] >> bit & 1) != 0)
-			return content[3239];
-		if ((content[1190 + spriteOffset] >> bit & 1) != 0)
-			return content[3238];
+		if ((content[0x5a6 + spriteOffset] >> bit & 1) != 0)
+			return content[0xca7];
+		if ((content[0x4a6 + spriteOffset] >> bit & 1) != 0)
+			return content[0xca6];
 	}
 	int offset = (y >> 3) * 12 + (x >> 3);
-	return content[1058 + offset] >> ((content[2 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
+	return content[0x422 + offset] >> ((content[2 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
 }
 
 static bool RECOIL_DecodeShe(RECOIL *self, uint8_t const *content, int contentLength)
@@ -14242,7 +14863,7 @@ static bool RECOIL_DecodeShe(RECOIL *self, uint8_t const *content, int contentLe
 		}
 		return true;
 	case 8642:
-		return RECOIL_DecodeSuperHires2(self, content, 2, 8130, 24, 4034, 1, 8634);
+		return RECOIL_DecodeSuperHires2(self, content, 2, 0x1fc2, 24, 0xfc2, 1, 0x21ba);
 	default:
 		return false;
 	}
@@ -14255,13 +14876,13 @@ static int RECOIL_GetIshPixel(uint8_t const *content, int contentOffset, int x, 
 	if (column < 12) {
 		int spriteInLine = column / 3;
 		int spriteOffset = contentOffset + ((spriteInLine * 10 + y / 21) << 6) + y % 21 * 3 + column % 3;
-		if ((content[10752 + spriteOffset] >> bit & 1) != 0)
-			return content[contentOffset + 15364 + spriteInLine];
-		if ((content[8192 + spriteOffset] >> bit & 1) != 0)
-			return content[contentOffset + 15360 + spriteInLine];
+		if ((content[0x2a00 + spriteOffset] >> bit & 1) != 0)
+			return content[contentOffset + 0x3c04 + spriteInLine];
+		if ((content[0x2000 + spriteOffset] >> bit & 1) != 0)
+			return content[contentOffset + 0x3c00 + spriteInLine];
 	}
 	int offset = (y & ~7) * 5 + column;
-	return content[contentOffset + 13312 + column] >> ((content[contentOffset + (offset << 3) + (y & 7)] >> bit & 1) << 2);
+	return content[contentOffset + 0x3400 + column] >> ((content[contentOffset + (offset << 3) + (y & 7)] >> bit & 1) << 2);
 }
 
 static void RECOIL_DecodeIshFrame(RECOIL *self, uint8_t const *content, int contentOffset, int pixelsOffset)
@@ -14280,7 +14901,7 @@ static bool RECOIL_DecodeIsh(RECOIL *self, uint8_t const *content, int contentLe
 	case 30738:
 		RECOIL_SetSize(self, 320, 200, RECOILResolution_C641X1, 2);
 		RECOIL_DecodeIshFrame(self, content, 2, 0);
-		RECOIL_DecodeIshFrame(self, content, 15370, 64000);
+		RECOIL_DecodeIshFrame(self, content, 0x3c0a, 64000);
 		return RECOIL_ApplyBlend(self);
 	default:
 		return false;
@@ -14292,20 +14913,20 @@ static int RECOIL_GetShfPixel(uint8_t const *content, int x, int y)
 	int column = x >> 3;
 	int bit = ~x & 7;
 	if (column < 12) {
-		static const uint8_t SPRITES[64] = { 128, 132, 133, 137, 138, 142, 143, 147, 148, 152, 153, 157, 158, 162, 163, 167,
-			168, 172, 173, 177, 178, 182, 183, 187, 188, 192, 193, 197, 198, 202, 203, 207,
-			208, 212, 213, 217, 218, 222, 223, 227, 228, 232, 233, 234, 235, 236, 237, 238,
-			239, 240, 241, 242, 243, 244, 245, 246, 247, 30, 46, 62, 78, 94, 110, 126 };
+		static const uint8_t SPRITES[64] = { 0x80, 0x84, 0x85, 0x89, 0x8a, 0x8e, 0x8f, 0x93, 0x94, 0x98, 0x99, 0x9d, 0x9e, 0xa2, 0xa3, 0xa7,
+			0xa8, 0xac, 0xad, 0xb1, 0xb2, 0xb6, 0xb7, 0xbb, 0xbc, 0xc0, 0xc1, 0xc5, 0xc6, 0xca, 0xcb, 0xcf,
+			0xd0, 0xd4, 0xd5, 0xd9, 0xda, 0xde, 0xdf, 0xe3, 0xe4, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee,
+			0xef, 0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0x1e, 0x2e, 0x3e, 0x4e, 0x5e, 0x6e, 0x7e };
 		int spriteIndex = ((y & 7) << 3) + column / 3;
 		int spriteOffset = y % 21 * 3 + column % 3;
 		if ((content[2 + (SPRITES[spriteIndex] << 6) + spriteOffset] >> bit & 1) != 0)
-			return content[1002];
+			return content[0x3ea];
 		if ((content[2 + (SPRITES[spriteIndex + 4] << 6) + spriteOffset] >> bit & 1) != 0)
-			return content[1003];
+			return content[0x3eb];
 	}
 	y++;
 	int offset = (y & ~7) * 5 + column;
-	return content[16 + ((y & 7) << 10) + offset] >> ((content[8306 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
+	return content[16 + ((y & 7) << 10) + offset] >> ((content[0x2072 + (offset << 3) + (y & 7)] >> bit & 1) << 2);
 }
 
 static void RECOIL_DecodeShfFrame(RECOIL *self, uint8_t const *content, int foreColor, int backColor, int pixelsOffset)
@@ -14317,10 +14938,10 @@ static void RECOIL_DecodeShfFrame(RECOIL *self, uint8_t const *content, int fore
 			int c;
 			if ((content[offset] >> bit & 1) != 0)
 				c = foreColor;
-			else if ((content[2048 + offset] >> bit & 1) != 0)
+			else if ((content[0x800 + offset] >> bit & 1) != 0)
 				c = backColor;
 			else
-				c = content[6144 + offset] >> ((content[4096 + offset] >> bit & 1) << 2);
+				c = content[0x1800 + offset] >> ((content[0x1000 + offset] >> bit & 1) << 2);
 			self->pixels[pixelsOffset + y * 96 + x] = self->c64Palette[c & 15];
 		}
 	}
@@ -14348,7 +14969,7 @@ static bool RECOIL_DecodeShf(RECOIL *self, uint8_t const *content, int contentLe
 	if (!RleStream_Unpack(&rle.base, unpacked, 0, 1, 8170))
 		return false;
 	RECOIL_SetSize(self, 96, 167, RECOILResolution_C641X1, 1);
-	RECOIL_DecodeShfFrame(self, unpacked, unpacked[8168], unpacked[8168], 0);
+	RECOIL_DecodeShfFrame(self, unpacked, unpacked[0x1fe8], unpacked[0x1fe8], 0);
 	return true;
 }
 
@@ -14382,7 +15003,7 @@ static void RECOIL_DecodeUflFrame(RECOIL *self, uint8_t const *content, int bitm
 			if ((content[bitmapOffset + (offset << 3) + (y & 7)] >> (~x & 7) & 1) != 0)
 				c >>= 4;
 			else if ((content[spritesOffset + ((y / 40 * 12 + (y & 2) * 3 + column / 6) << 6) + ((y + 1) >> 1) % 21 * 3 + (column >> 1) % 3] >> (~x >> 1 & 7) & 1) != 0)
-				c = content[spriteColorsOffset == 4084 ? 4084 + column / 6 : spriteColorsOffset];
+				c = content[spriteColorsOffset == 0xff4 ? 0xff4 + column / 6 : spriteColorsOffset];
 			self->pixels[pixelsOffset + y * 288 + x] = self->c64Palette[c & 15];
 		}
 	}
@@ -14391,7 +15012,7 @@ static void RECOIL_DecodeUflFrame(RECOIL *self, uint8_t const *content, int bitm
 static bool RECOIL_DecodeUflUnpacked(RECOIL *self, uint8_t const *content)
 {
 	RECOIL_SetSize(self, 288, 200, RECOILResolution_C641X1, 1);
-	RECOIL_DecodeUflFrame(self, content, 8194, 4098, 2, content[4081] == 1 ? 4084 : 4082, 0);
+	RECOIL_DecodeUflFrame(self, content, 0x2002, 0x1002, 2, content[0xff1] == 1 ? 0xff4 : 0xff2, 0);
 	return true;
 }
 
@@ -14424,13 +15045,15 @@ static bool RECOIL_DecodeUif(RECOIL *self, uint8_t const *content, int contentLe
 	if (!RleStream_UnpackBackwards(&rle.base.base, unpacked, 0, 32575))
 		return false;
 	RECOIL_SetSize(self, 288, 200, RECOILResolution_C641X1, 2);
-	RECOIL_DecodeUflFrame(self, unpacked, 8192, 0, 4096, 4080, 0);
-	RECOIL_DecodeUflFrame(self, unpacked, 24576, 16384, 20480, 4080, 57600);
+	RECOIL_DecodeUflFrame(self, unpacked, 0x2000, 0x0, 0x1000, 0xff0, 0);
+	RECOIL_DecodeUflFrame(self, unpacked, 0x6000, 0x4000, 0x5000, 0xff0, 57600);
 	return RECOIL_ApplyBlend(self);
 }
 
 static bool RECOIL_DecodeXfl(RECOIL *self, uint8_t const *content, int contentLength)
 {
+	if (contentLength < 3)
+		return false;
 	uint8_t unpacked[16192];
 	UifStream rle;
 	UifStream_Construct(&rle);
@@ -14440,26 +15063,26 @@ static bool RECOIL_DecodeXfl(RECOIL *self, uint8_t const *content, int contentLe
 	if (!RleStream_UnpackBackwards(&rle.base.base, unpacked, 0, 16191))
 		return false;
 	uint8_t spriteColors[16];
-	memcpy(spriteColors + 1, unpacked + 8174, 10);
+	memcpy(spriteColors + 1, unpacked + 0x1fee, 10);
 	RECOIL_SetSize(self, 192, 167, RECOILResolution_C641X1, 1);
 	for (int y = 0; y < 167; y++) {
 		if (y >= 3 && (y & 1) != 0) {
 			int offset = (y - 3) >> 1;
 			offset = (offset / 28 << 10) + offset % 28;
-			spriteColors[unpacked[988 + offset] & 15] = unpacked[960 + offset];
+			spriteColors[unpacked[0x3dc + offset] & 0xf] = unpacked[0x3c0 + offset];
 		}
 		for (int x = 0; x < 192; x++) {
 			int column = x >> 3;
 			int offset = ((1 + y) & ~7) * 5 + 16 + column;
 			int c;
-			if ((unpacked[8192 + (offset << 3) + ((1 + y) & 7)] >> (~x & 7) & 1) != 0)
+			if ((unpacked[0x2000 + (offset << 3) + ((1 + y) & 7)] >> (~x & 7) & 1) != 0)
 				c = unpacked[(((y - 1) & 7) << 10) + offset] >> 4;
 			else {
 				int spriteInLine = column / 3;
-				static const uint8_t SPRITES[64] = { 228, 229, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 246, 247, 248,
-					14, 30, 46, 62, 78, 94, 110, 126, 128, 129, 133, 134, 138, 139, 143, 144,
-					148, 149, 153, 154, 158, 159, 163, 164, 168, 169, 173, 174, 178, 179, 183, 184,
-					188, 189, 193, 194, 198, 199, 203, 204, 208, 209, 213, 214, 218, 219, 223, 224 };
+				static const uint8_t SPRITES[64] = { 0xe4, 0xe5, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee, 0xef, 0xf0, 0xf1, 0xf2, 0xf3, 0xf6, 0xf7, 0xf8,
+					0xe, 0x1e, 0x2e, 0x3e, 0x4e, 0x5e, 0x6e, 0x7e, 0x80, 0x81, 0x85, 0x86, 0x8a, 0x8b, 0x8f, 0x90,
+					0x94, 0x95, 0x99, 0x9a, 0x9e, 0x9f, 0xa3, 0xa4, 0xa8, 0xa9, 0xad, 0xae, 0xb2, 0xb3, 0xb7, 0xb8,
+					0xbc, 0xbd, 0xc1, 0xc2, 0xc6, 0xc7, 0xcb, 0xcc, 0xd0, 0xd1, 0xd5, 0xd6, 0xda, 0xdb, 0xdf, 0xe0 };
 				switch (unpacked[(SPRITES[((y & 7) << 3) + spriteInLine] << 6) + (y >> 1) % 21 * 3 + column % 3] >> (~x & 6) & 3) {
 				case 1:
 					c = spriteColors[1];
@@ -14484,7 +15107,7 @@ static bool RECOIL_DecodeXfl(RECOIL *self, uint8_t const *content, int contentLe
 static int RECOIL_GetNufVideoMatrixOffset(int y)
 {
 	if (y < 128)
-		return 8194 + ((~y >> 1 & 7) << 10);
+		return 0x2002 + ((~y >> 1 & 7) << 10);
 	else
 		return 2 + ((((y >> 1) + (y >= 168 ? 1 : 0)) & 3) << 10);
 }
@@ -14497,37 +15120,37 @@ static int RECOIL_GetMufTableOffset(int spriteInLine)
 static bool RECOIL_DecodeMufFrame(RECOIL *self, uint8_t const *content, int pixelsOffset)
 {
 	for (int y = 0; y < 200; y++) {
-		int videoMatrixOffset = RECOIL_GetNufVideoMatrixOffset(y) - 256;
+		int videoMatrixOffset = RECOIL_GetNufVideoMatrixOffset(y) - 0x100;
 		for (int x = 0; x < 296; x++) {
 			int column = x >> 3;
 			int offset = (y & ~7) * 5 + 3 + column;
 			int c = content[videoMatrixOffset + offset];
-			if ((content[16130 - ((y & 128) << 7) + (offset << 3) + (y & 7)] >> (~x & 7) & 1) != 0)
+			if ((content[0x3f02 - ((y & 128) << 7) + (offset << 3) + (y & 7)] >> (~x & 7) & 1) != 0)
 				c >>= 4;
 			else if (column < 36) {
 				int spriteInLine = column / 6;
-				offset = 124 - ((y & 128) << 1) + content[videoMatrixOffset + 1017 + spriteInLine];
+				offset = 124 - ((y & 128) << 1) + content[videoMatrixOffset + 0x3f9 + spriteInLine];
 				if (offset < 0 || offset >= 340)
 					return false;
 				int b = content[2 + (offset << 6) + ((((y + 47) >> 1) * 3 + (column >> 1) % 3 + (y < 123 ? 0 : y < 165 ? 1 : 2)) & 63)];
 				offset = (y + 1) >> 1;
-				if ((content[4610 + offset] >> spriteInLine & 2) != 0) {
+				if ((content[0x1202 + offset] >> spriteInLine & 2) != 0) {
 					switch (b >> (~x >> 1 & 6) & 3) {
 					case 1:
-						c = content[7923];
+						c = content[0x1ef3];
 						break;
 					case 2:
-						c = content[770 + RECOIL_GetMufTableOffset(spriteInLine) + offset];
+						c = content[0x302 + RECOIL_GetMufTableOffset(spriteInLine) + offset];
 						break;
 					case 3:
-						c = content[7922];
+						c = content[0x1ef2];
 						break;
 					default:
 						break;
 					}
 				}
 				else if ((b >> (~x >> 1 & 7) & 1) != 0)
-					c = content[770 + RECOIL_GetMufTableOffset(spriteInLine) + offset];
+					c = content[0x302 + RECOIL_GetMufTableOffset(spriteInLine) + offset];
 			}
 			self->pixels[pixelsOffset + y * 296 + x] = self->c64Palette[c & 15];
 		}
@@ -14564,8 +15187,8 @@ static bool RECOIL_DecodeMui(RECOIL *self, uint8_t const *content, int contentLe
 	if (!RECOIL_DecodeMufFrame(self, content, 0))
 		return false;
 	uint8_t second[21762];
-	memcpy(second + 2, content + 32770, 11264);
-	memcpy(second + 11266, content + 22018, 10496);
+	memcpy(second + 2, content + 0x8002, 0x2c00);
+	memcpy(second + 0x2c02, content + 0x5602, 0x2900);
 	return RECOIL_DecodeMufFrame(self, second, 59200) && RECOIL_ApplyBlend(self);
 }
 
@@ -14575,16 +15198,16 @@ static bool RECOIL_DecodeNuf(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 200, RECOILResolution_C641X1, 1);
 	uint8_t spriteColors[10];
-	spriteColors[0] = content[8185];
+	spriteColors[0] = content[0x1ff9];
 	for (int i = 0; i < 6; i++)
-		spriteColors[1 + i] = content[1026 + RECOIL_GetMufTableOffset(i)];
-	spriteColors[7] = content[8179];
-	spriteColors[8] = content[8184];
-	spriteColors[9] = content[8178];
+		spriteColors[1 + i] = content[0x402 + RECOIL_GetMufTableOffset(i)];
+	spriteColors[7] = content[0x1ff3];
+	spriteColors[8] = content[0x1ff8];
+	spriteColors[9] = content[0x1ff2];
 	for (int y = 0; y < 200; y++) {
 		if (y > 0) {
 			for (int i = 0; i < 6; i++) {
-				int b = content[1026 + RECOIL_GetMufTableOffset(i) + ((y + 1) >> 1)];
+				int b = content[0x402 + RECOIL_GetMufTableOffset(i) + ((y + 1) >> 1)];
 				switch (b >> 4) {
 				case 0:
 					if ((y & 1) != 0)
@@ -14615,12 +15238,12 @@ static bool RECOIL_DecodeNuf(RECOIL *self, uint8_t const *content, int contentLe
 		for (int x = 0; x < 320; x++) {
 			int column = x >> 3;
 			int offset = (y & ~7) * 5 + column;
-			int c = column >= 3 || (y & 6) == 0 ? content[videoMatrixOffset + offset] : 255;
-			if ((content[(y < 128 ? 16386 : 2) + (offset << 3) + (y & 7)] >> (~x & 7) & 1) != 0)
+			int c = column >= 3 || (y & 6) == 0 ? content[videoMatrixOffset + offset] : 0xff;
+			if ((content[(y < 128 ? 0x4002 : 2) + (offset << 3) + (y & 7)] >> (~x & 7) & 1) != 0)
 				c >>= 4;
 			else if (column < 39) {
 				int spriteInLine = (3 + column) / 6;
-				offset = 128 - ((y & 128) << 1) + content[videoMatrixOffset + 1016 + spriteInLine];
+				offset = 128 - ((y & 128) << 1) + content[videoMatrixOffset + 0x3f8 + spriteInLine];
 				if (offset < 0 || offset >= 360)
 					return false;
 				int spriteX = column < 3 ? x : ((x - 24) >> 1) % 24;
@@ -14628,7 +15251,7 @@ static bool RECOIL_DecodeNuf(RECOIL *self, uint8_t const *content, int contentLe
 				if ((b >> (~spriteX & 7) & 1) != 0)
 					c = spriteColors[spriteInLine];
 				else if (column < 3) {
-					offset = 128 - ((y & 128) << 1) + content[videoMatrixOffset + 1023];
+					offset = 128 - ((y & 128) << 1) + content[videoMatrixOffset + 0x3ff];
 					if (offset < 0 || offset >= 360)
 						return false;
 					b = content[2 + (offset << 6) + ((((y + 47) >> 1) * 3 + column + (y < 123 ? 0 : y < 165 ? 1 : 2)) & 63)] >> (~x & 6) & 3;
@@ -14644,7 +15267,7 @@ static bool RECOIL_DecodeNuf(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeNup(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 7 || content[2] != 253)
+	if (contentLength < 7 || content[2] != 0xfd)
 		return false;
 	uint8_t unpacked[23042];
 	UifStream rle;
@@ -14658,13 +15281,13 @@ static bool RECOIL_DecodeNup(RECOIL *self, uint8_t const *content, int contentLe
 static bool RECOIL_DecodeDoo(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 640, 400, RECOILResolution_ST1X1, 1);
-	return RECOIL_DecodeBlackAndWhite(self, content, 0, contentLength, false, 16777215);
+	return RECOIL_DecodeBlackAndWhite(self, content, 0, contentLength, false, 0xffffff);
 }
 
 static bool RECOIL_DecodeDa4(RECOIL *self, uint8_t const *content, int contentLength)
 {
 	RECOIL_SetSize(self, 640, 800, RECOILResolution_ST1X1, 1);
-	return RECOIL_DecodeBlackAndWhite(self, content, 0, contentLength, false, 16777215);
+	return RECOIL_DecodeBlackAndWhite(self, content, 0, contentLength, false, 0xffffff);
 }
 
 static bool RECOIL_DecodeStCmp(RECOIL *self, uint8_t const *content, int contentLength)
@@ -14687,7 +15310,7 @@ static bool RECOIL_DecodeStCmp(RECOIL *self, uint8_t const *content, int content
 	rle.base.base.base.contentOffset = 2;
 	rle.base.base.base.contentLength = contentLength;
 	rle.escape = content[0];
-	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 16777215);
+	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 0xffffff);
 }
 
 static bool RECOIL_DecodeBld(RECOIL *self, uint8_t const *content, int contentLength)
@@ -14696,8 +15319,8 @@ static bool RECOIL_DecodeBld(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	int width = content[0] << 8 | content[1];
 	int height = (content[2] << 8) + content[3] + 1;
-	if (content[0] < 128)
-		return RECOIL_SetSize(self, width + 1, height, RECOILResolution_ST1X1, 1) && RECOIL_DecodeBlackAndWhite(self, content, 4, contentLength, false, 16777215);
+	if (content[0] < 0x80)
+		return RECOIL_SetSize(self, width + 1, height, RECOILResolution_ST1X1, 1) && RECOIL_DecodeBlackAndWhite(self, content, 4, contentLength, false, 0xffffff);
 	if (!RECOIL_SetSize(self, 65537 - width, height, RECOILResolution_ST1X1, 1))
 		return false;
 	BldStream rle;
@@ -14705,12 +15328,12 @@ static bool RECOIL_DecodeBld(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = 4;
 	rle.base.base.base.contentLength = contentLength;
-	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 16777215);
+	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 0xffffff);
 }
 
 static bool RECOIL_DecodeCrg(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 43 || !RECOIL_IsStringAt(content, 0, "CALAMUSCRG") || content[10] != 3 || content[11] != 232 || content[12] != 0 || content[13] != 2)
+	if (contentLength < 43 || !RECOIL_IsStringAt(content, 0, "CALAMUSCRG") || content[10] != 3 || content[11] != 0xe8 || content[12] != 0 || content[13] != 2)
 		return false;
 	int width = RECOIL_Get32BigEndian(content, 20);
 	int height = RECOIL_Get32BigEndian(content, 24);
@@ -14721,7 +15344,7 @@ static bool RECOIL_DecodeCrg(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.content = content;
 	rle.base.base.base.contentOffset = 42;
 	rle.base.base.base.contentLength = contentLength;
-	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 16777215);
+	return RECOIL_DecodeRleBlackAndWhite(self, &rle.base, 0xffffff);
 }
 
 static bool RECOIL_DecodePac(RECOIL *self, uint8_t const *content, int contentLength)
@@ -14777,8 +15400,8 @@ static bool RECOIL_DecodePsc(RECOIL *self, uint8_t const *content, int contentLe
 	RECOIL_SetSize(self, width, height, RECOILResolution_ST1X1, 1);
 	int unpackedStride = (width + 7) >> 3;
 	int unpackedLength = unpackedStride * height;
-	if (content[14] == 99 && contentLength == 16 + unpackedLength && content[15 + unpackedLength] == 255)
-		return RECOIL_DecodeBlackAndWhite(self, content, 15, contentLength - 1, false, 16777215);
+	if (content[14] == 99 && contentLength == 16 + unpackedLength && content[15 + unpackedLength] == 0xff)
+		return RECOIL_DecodeBlackAndWhite(self, content, 15, contentLength - 1, false, 0xffffff);
 	uint8_t unpacked[32000];
 	int contentOffset = 14;
 	for (int unpackedOffset = 0; unpackedOffset < unpackedLength;) {
@@ -14819,16 +15442,16 @@ static bool RECOIL_DecodePsc(RECOIL *self, uint8_t const *content, int contentLe
 			unpackedOffset += unpackedStride;
 			break;
 		case 200:
-			RECOIL_FillPscLine(unpacked, unpackedOffset, unpackedStride, 255);
+			RECOIL_FillPscLine(unpacked, unpackedOffset, unpackedStride, 0xff);
 			unpackedOffset += unpackedStride;
 			break;
 		default:
 			return false;
 		}
 	}
-	if (contentOffset >= contentLength || content[contentOffset] != 255)
+	if (contentOffset >= contentLength || content[contentOffset] != 0xff)
 		return false;
-	return RECOIL_DecodeBlackAndWhite(self, unpacked, 0, unpackedLength, false, 16777215);
+	return RECOIL_DecodeBlackAndWhite(self, unpacked, 0, unpackedLength, false, 0xffffff);
 }
 
 static bool RECOIL_DecodeCp3(RECOIL *self, uint8_t const *content, int contentLength)
@@ -14888,7 +15511,7 @@ static bool RECOIL_DecodeStFnt(RECOIL *self, uint8_t const *content, int content
 
 static bool RECOIL_DecodeGdosFnt(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 88 || content[62] != 85 || content[63] != 85)
+	if (contentLength < 88 || content[0x3e] != 0x55 || content[0x3f] != 0x55)
 		return false;
 	GdosFntStream stream;
 	if (content[3] == 0) {
@@ -14902,12 +15525,12 @@ static bool RECOIL_DecodeGdosFnt(RECOIL *self, uint8_t const *content, int conte
 		return false;
 	stream.base.content = content;
 	stream.base.contentLength = contentLength;
-	stream.base.contentOffset = 36;
+	stream.base.contentOffset = 0x24;
 	int firstCharacter = GdosFntStream_ReadWord(&stream);
 	int lastCharacter = GdosFntStream_ReadWord(&stream);
 	if (firstCharacter > lastCharacter)
 		return false;
-	stream.base.contentOffset = 72;
+	stream.base.contentOffset = 0x48;
 	int characterOffset = GdosFntStream_ReadInt(&stream);
 	if (characterOffset <= 0 || characterOffset >= contentLength)
 		return false;
@@ -14946,10 +15569,10 @@ static bool RECOIL_DecodeGdosFnt(RECOIL *self, uint8_t const *content, int conte
 				int c;
 				if (fontX < stream.rightX) {
 					int offset = bitmapOffset + y * bytesPerLine + (fontX >> 3);
-					c = (content[offset] >> (~fontX & 7) & 1) == 0 ? 16777215 : 0;
+					c = (content[offset] >> (~fontX & 7) & 1) == 0 ? 0xffffff : 0;
 				}
 				else
-					c = 16777215;
+					c = 0xffffff;
 				self->pixels[(row + y) * width + x] = c;
 			}
 		}
@@ -14960,7 +15583,7 @@ static bool RECOIL_DecodeGdosFnt(RECOIL *self, uint8_t const *content, int conte
 static bool RECOIL_IsStePalette(uint8_t const *content, int contentOffset, int colors)
 {
 	while (--colors >= 0) {
-		if ((content[contentOffset] & 8) != 0 || (content[contentOffset + 1] & 136) != 0)
+		if ((content[contentOffset] & 8) != 0 || (content[contentOffset + 1] & 0x88) != 0)
 			return true;
 		contentOffset += 2;
 	}
@@ -14975,14 +15598,14 @@ static int RECOIL_GetStColor(const RECOIL *self, uint8_t const *content, int con
 	switch (self->resolution) {
 	case RECOILResolution_ST1X1:
 	case RECOILResolution_ST1X2:
-		rgb = (r & 7) << 16 | (gb & 112) << 4 | (gb & 7);
-		return rgb << 5 | rgb << 2 | (rgb >> 1 & 197379);
+		rgb = (r & 7) << 16 | (gb & 0x70) << 4 | (gb & 7);
+		return rgb << 5 | rgb << 2 | (rgb >> 1 & 0x30303);
 	case RECOILResolution_TT1X1:
 	case RECOILResolution_TT2X1:
-		rgb = (r & 15) << 16 | (gb & 240) << 4 | (gb & 15);
+		rgb = (r & 0xf) << 16 | (gb & 0xf0) << 4 | (gb & 0xf);
 		return rgb << 4 | rgb;
 	default:
-		rgb = (r & 7) << 17 | (r & 8) << 13 | (gb & 112) << 5 | (gb & 135) << 1 | (gb & 8) >> 3;
+		rgb = (r & 7) << 17 | (r & 8) << 13 | (gb & 0x70) << 5 | (gb & 0x87) << 1 | (gb & 8) >> 3;
 		return rgb << 4 | rgb;
 	}
 }
@@ -14995,8 +15618,8 @@ static void RECOIL_SetStPalette(RECOIL *self, uint8_t const *content, int conten
 
 static int RECOIL_GetSteInterlacedColor(int rgb)
 {
-	rgb = (rgb & 1792) << 10 | (rgb & 2160) << 6 | (rgb & 16519) << 2 | (rgb & 8192) >> 5 | (rgb & 8) >> 2 | (rgb & 4096) >> 12;
-	return rgb << 3 | (rgb >> 2 & 460551);
+	rgb = (rgb & 0x700) << 10 | (rgb & 0x870) << 6 | (rgb & 0x4087) << 2 | (rgb & 0x2000) >> 5 | (rgb & 8) >> 2 | (rgb & 0x1000) >> 12;
+	return rgb << 3 | (rgb >> 2 & 0x70707);
 }
 
 static int RECOIL_GetStVdiColor(uint8_t const *content, int contentOffset)
@@ -15094,7 +15717,7 @@ static void RECOIL_DecodeStMedium(RECOIL *self, uint8_t const *bitmap, int bitma
 
 static bool RECOIL_DecodeSrt(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 32038 || !RECOIL_IsStringAt(content, 32000, "JHSy") || content[32004] != 0 || content[32005] != 1)
+	if (contentLength != 32038 || !RECOIL_IsStringAt(content, 0x7d00, "JHSy") || content[0x7d04] != 0 || content[0x7d05] != 1)
 		return false;
 	RECOIL_DecodeStMedium(self, content, 0, content, 32006, 640, 200, 1);
 	return true;
@@ -15110,7 +15733,7 @@ static bool RECOIL_DecodeSt(RECOIL *self, uint8_t const *bitmap, int bitmapOffse
 		return true;
 	case 2:
 		RECOIL_SetSize(self, 640, 400 << doubleHeight, RECOILResolution_ST1X1, 1);
-		return RECOIL_DecodeBlackAndWhite(self, bitmap, bitmapOffset, bitmapOffset + (32000 << doubleHeight), false, 16777215);
+		return RECOIL_DecodeBlackAndWhite(self, bitmap, bitmapOffset, bitmapOffset + (32000 << doubleHeight), false, 0xffffff);
 	default:
 		return false;
 	}
@@ -15137,7 +15760,7 @@ static bool RECOIL_DecodeStPi(RECOIL *self, uint8_t const *content, int contentL
 		if (content[1] != 6)
 			return false;
 		RECOIL_SetSize(self, 1280, 960, RECOILResolution_TT1X1, 1);
-		return RECOIL_DecodeBlackAndWhite(self, content, 6, contentLength, false, 16777215);
+		return RECOIL_DecodeBlackAndWhite(self, content, 6, contentLength, false, 0xffffff);
 	case 153634:
 		if (content[1] != 4)
 			return false;
@@ -15159,7 +15782,7 @@ static bool RECOIL_DecodeStPi(RECOIL *self, uint8_t const *content, int contentL
 
 static bool RECOIL_DecodePc(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 68 || content[0] != 128 || content[1] > 2)
+	if (contentLength < 68 || content[0] != 0x80 || content[1] > 2)
 		return false;
 	int bitplanes = 4 >> content[1];
 	PackBitsStream rle;
@@ -15173,7 +15796,7 @@ static bool RECOIL_DecodePc(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodeEza(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 44 || content[0] != 'E' || content[1] != 'Z' || content[2] != 0 || content[3] != 200)
+	if (contentLength < 44 || content[0] != 'E' || content[1] != 'Z' || content[2] != 0 || content[3] != 0xc8)
 		return false;
 	PackBitsStream rle;
 	PackBitsStream_Construct(&rle);
@@ -15207,7 +15830,7 @@ static bool RECOIL_DecodeNeo(RECOIL *self, const char *filename, uint8_t const *
 		}
 		return RECOIL_DecodeSt(self, content, 128, content, 4, content[3], 0);
 	case 128128:
-		return content[0] == 186 && content[1] == 190 && content[2] == 0 && content[3] == 0 && RECOIL_DecodeStLow(self, content, 128, content, 4, 640, 400, 1);
+		return content[0] == 0xba && content[1] == 0xbe && content[2] == 0 && content[3] == 0 && RECOIL_DecodeStLow(self, content, 128, content, 4, 640, 400, 1);
 	default:
 		return false;
 	}
@@ -15215,7 +15838,7 @@ static bool RECOIL_DecodeNeo(RECOIL *self, const char *filename, uint8_t const *
 
 static bool RECOIL_DecodeArtDirector(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 32512 && content[32287] < 8 && RECOIL_DecodeStLow(self, content, 0, content, 32000 + (content[32287] << 5), 320, 200, 1);
+	return contentLength == 32512 && content[0x7e1f] < 8 && RECOIL_DecodeStLow(self, content, 0, content, 0x7d00 + (content[0x7e1f] << 5), 320, 200, 1);
 }
 
 static bool RECOIL_DecodeSsb(RECOIL *self, uint8_t const *content, int contentLength)
@@ -15254,23 +15877,23 @@ static bool RECOIL_DecodeBil(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodePaletteMaster(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 36864 || content[35968] != 255 || content[35969] != 255)
+	if (contentLength != 36864 || content[0x8c80] != 0xff || content[0x8c81] != 0xff)
 		return false;
 	RECOIL_SetSize(self, 320, 200, RECOILResolution_ST1X1, 1);
 	ArtPalette palette;
 	ArtPalette_Construct(&palette);
 	palette.base.base.base.content = content;
-	palette.base.base.base.contentOffset = 32800;
+	palette.base.base.base.contentOffset = 0x8020;
 	RECOIL_DecodeScaledBitplanes(self, content, 0, 320, 200, 4, false, &palette.base);
 	return true;
 }
 
 static bool RECOIL_DecodeCel(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 128 || content[0] != 255 || content[1] != 255 || content[2] != 0 || content[3] != 0)
+	if (contentLength < 128 || content[0] != 0xff || content[1] != 0xff || content[2] != 0 || content[3] != 0)
 		return false;
-	int width = content[58] << 8 | content[59];
-	int height = content[60] << 8 | content[61];
+	int width = content[0x3a] << 8 | content[0x3b];
+	int height = content[0x3c] << 8 | content[0x3d];
 	return contentLength == 128 + ((width + 15) >> 4 << 3) * height && RECOIL_DecodeStLow(self, content, 128, content, 4, width, height, 1);
 }
 
@@ -15294,7 +15917,7 @@ static bool RECOIL_DecodeKid(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeStPpp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 32079 && RECOIL_IsStringAt(content, 0, "PABLO PACKED PICTURE: Groupe CDND \r\n32036\r\n") && content[44] == 0 && content[45] == 125 && content[46] == 36 && RECOIL_DecodeSt(self, content, 79, content, 47, content[43], 0);
+	return contentLength == 32079 && RECOIL_IsStringAt(content, 0, "PABLO PACKED PICTURE: Groupe CDND \r\n32036\r\n") && content[0x2c] == 0 && content[0x2d] == 0x7d && content[0x2e] == 0x24 && RECOIL_DecodeSt(self, content, 0x4f, content, 0x2f, content[0x2b], 0);
 }
 
 static bool RECOIL_DecodeStRgb(RECOIL *self, uint8_t const *content, int contentLength)
@@ -15305,7 +15928,7 @@ static bool RECOIL_DecodeStRgb(RECOIL *self, uint8_t const *content, int content
 	self->frames = 3;
 	for (int i = 0; i < 64000; i++) {
 		int rgb = RECOIL_GetStLowPixel(content, 34, i) << 16 | RECOIL_GetStLowPixel(content, 32068, i) << 8 | RECOIL_GetStLowPixel(content, 64102, i);
-		self->pixels[i] = rgb * 17;
+		self->pixels[i] = rgb * 0x11;
 	}
 	return true;
 }
@@ -15320,7 +15943,7 @@ static bool RECOIL_DecodeObj(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength < 8)
 		return false;
 	if (content[4] == 0 && content[5] == 1) {
-		return RECOIL_SetSize(self, (content[0] << 8) + content[1] + 1, (content[2] << 8) + content[3] + 1, RECOILResolution_ST1X1, 1) && RECOIL_DecodeBlackAndWhite(self, content, 6, contentLength, true, 16777215);
+		return RECOIL_SetSize(self, (content[0] << 8) + content[1] + 1, (content[2] << 8) + content[3] + 1, RECOILResolution_ST1X1, 1) && RECOIL_DecodeBlackAndWhite(self, content, 6, contentLength, true, 0xffffff);
 	}
 	Stream s;
 	s.content = content;
@@ -15330,8 +15953,8 @@ static bool RECOIL_DecodeObj(RECOIL *self, uint8_t const *content, int contentLe
 		int rgb = Stream_ParseDaliInt(&s);
 		if (rgb < 0 || rgb > 1911)
 			return false;
-		rgb = (rgb & 1792) << 8 | (rgb & 112) << 4 | (rgb & 7);
-		self->contentPalette[i] = rgb << 5 | rgb << 2 | (rgb >> 1 & 197379);
+		rgb = (rgb & 0x700) << 8 | (rgb & 0x70) << 4 | (rgb & 7);
+		self->contentPalette[i] = rgb << 5 | rgb << 2 | (rgb >> 1 & 0x30303);
 	}
 	int contentOffset = s.contentOffset;
 	if (contentOffset + 6 >= contentLength || content[contentOffset + 2] != 0 || content[contentOffset + 4] != 0 || content[contentOffset + 5] != 4)
@@ -15347,13 +15970,13 @@ static bool RECOIL_DecodeObj(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeIc(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 68 || !RECOIL_IsStringAt(content, 0, "IMDC") || content[4] != 0 || content[64] != 200 || content[65] != 2)
+	if (contentLength < 68 || !RECOIL_IsStringAt(content, 0, "IMDC") || content[4] != 0 || content[0x40] != 0xc8 || content[0x41] != 2)
 		return false;
 	uint8_t unpacked[32000];
 	IcStream rle;
 	IcStream_Construct(&rle);
 	rle.base.base.base.content = content;
-	rle.base.base.base.contentOffset = 67;
+	rle.base.base.base.contentOffset = 0x43;
 	rle.base.base.base.contentLength = contentLength;
 	return RleStream_UnpackColumns(&rle.base, unpacked, 0, 160, 32000) && RECOIL_DecodeSt(self, unpacked, 0, content, 6, content[5], 0);
 }
@@ -15421,11 +16044,11 @@ static bool RECOIL_DecodeRgh(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeSc(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 128 || !RECOIL_IsStringAt(content, 54, "ANvisionA"))
+	if (contentLength < 128 || !RECOIL_IsStringAt(content, 0x36, "ANvisionA"))
 		return false;
-	int flags = content[63];
+	int flags = content[0x3f];
 	int doubleHeight;
-	switch (flags & 15) {
+	switch (flags & 0xf) {
 	case 0:
 		doubleHeight = 1;
 		break;
@@ -15438,7 +16061,9 @@ static bool RECOIL_DecodeSc(RECOIL *self, uint8_t const *content, int contentLen
 	}
 	int bitmapLength = 32000 << doubleHeight;
 	int mode = flags >> 4 & 3;
-	if (flags >= 128) {
+	if (mode == 3)
+		return false;
+	if (flags >= 0x80) {
 		uint8_t unpacked[64000];
 		ScStream rle;
 		ScStream_Construct(&rle);
@@ -15621,12 +16246,12 @@ static bool RECOIL_UnpackGrx(uint8_t const *packed, int packedOffset, int packed
 
 static bool RECOIL_DecodeGrx(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 1588 || !RECOIL_IsStringAt(content, 0, "GRXP") || content[4] != 1 || content[5] != 1 || content[28] != 0)
+	if (contentLength < 1588 || !RECOIL_IsStringAt(content, 0, "GRXP") || content[4] != 1 || content[5] != 1 || content[0x1c] != 0)
 		return false;
-	int width = content[30] << 8 | content[31];
-	int height = content[32] << 8 | content[33];
+	int width = content[0x1e] << 8 | content[0x1f];
+	int height = content[0x20] << 8 | content[0x21];
 	int bitplanes;
-	switch (content[34] << 8 | content[35]) {
+	switch (content[0x22] << 8 | content[0x23]) {
 	case 2:
 		bitplanes = 1;
 		break;
@@ -15643,26 +16268,27 @@ static bool RECOIL_DecodeGrx(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	}
 	int contentStride = ((width + 15) >> 4) * bitplanes << 1;
-	int bitmapLength = RECOIL_Get32BigEndian(content, 1574);
+	int bitmapLength = RECOIL_Get32BigEndian(content, 0x626);
 	if (bitmapLength != contentStride * height || !RECOIL_SetSizeStOrFalcon(self, width, height, bitplanes, true))
 		return false;
-	RECOIL_SetStVdiPalette(self, content, 36, 1 << bitplanes, bitplanes);
-	switch (content[29]) {
+	RECOIL_SetStVdiPalette(self, content, 0x24, 1 << bitplanes, bitplanes);
+	switch (content[0x1d]) {
 	case 0:
-		if (contentLength != 1586 + bitmapLength)
+		if (contentLength != 0x632 + bitmapLength)
 			return false;
-		RECOIL_DecodeBitplanes(self, content, 1586, contentStride, bitplanes, 0, width, height);
+		RECOIL_DecodeBitplanes(self, content, 0x632, contentStride, bitplanes, 0, width, height);
 		return true;
 	case 1:
 		;
-		int packed1Length = RECOIL_Get32BigEndian(content, 1578);
-		if (packed1Length <= 0)
+		int packed1Length = RECOIL_Get32BigEndian(content, 0x62a);
+		int packed2Length = RECOIL_Get32BigEndian(content, 0x62e);
+		if (packed1Length <= 0 || packed2Length <= 0)
 			return false;
-		int packed2Offset = 1586 + packed1Length;
-		if (contentLength != packed2Offset + RECOIL_Get32BigEndian(content, 1582))
+		int packed2Offset = 0x632 + packed1Length;
+		if (contentLength != packed2Offset + packed2Length)
 			return false;
 		uint8_t *unpacked = (uint8_t *) malloc(bitmapLength * sizeof(uint8_t));
-		if (!RECOIL_UnpackGrx(content, 1586, packed2Offset, unpacked, 0, bitmapLength >> 1) || !RECOIL_UnpackGrx(content, packed2Offset, contentLength, unpacked, bitmapLength >> 1, bitmapLength)) {
+		if (!RECOIL_UnpackGrx(content, 0x632, packed2Offset, unpacked, 0, bitmapLength >> 1) || !RECOIL_UnpackGrx(content, packed2Offset, contentLength, unpacked, bitmapLength >> 1, bitmapLength)) {
 			free(unpacked);
 			return false;
 		}
@@ -15690,7 +16316,7 @@ static bool RECOIL_DecodeCptFul(RECOIL *self, uint8_t const *content, int conten
 		if (nextContentOffset > contentLength)
 			return false;
 		int repeatCount = content[contentOffset] << 8 | content[contentOffset + 1];
-		if (repeatCount == 65535) {
+		if (repeatCount == 0xffff) {
 			contentOffset = nextContentOffset;
 			break;
 		}
@@ -15756,26 +16382,26 @@ static bool RECOIL_DecodeFul(RECOIL *self, uint8_t const *content, int contentLe
 
 static void RECOIL_SetDefaultStPalette(RECOIL *self, int bitplanes)
 {
-	self->contentPalette[0] = 16777215;
+	self->contentPalette[0] = 0xffffff;
 	if (bitplanes >= 2) {
-		self->contentPalette[1] = 16711680;
-		self->contentPalette[2] = 65280;
+		self->contentPalette[1] = 0xff0000;
+		self->contentPalette[2] = 0xff00;
 		if (bitplanes == 4) {
-			self->contentPalette[3] = 16776960;
-			self->contentPalette[4] = 255;
-			self->contentPalette[5] = 16711935;
-			self->contentPalette[6] = 65535;
-			self->contentPalette[7] = 11184810;
-			self->contentPalette[8] = 5592405;
-			self->contentPalette[9] = 11141120;
-			self->contentPalette[10] = 43520;
-			self->contentPalette[11] = 11184640;
-			self->contentPalette[12] = 170;
-			self->contentPalette[13] = 11141290;
-			self->contentPalette[14] = 43690;
+			self->contentPalette[3] = 0xffff00;
+			self->contentPalette[4] = 0xff;
+			self->contentPalette[5] = 0xff00ff;
+			self->contentPalette[6] = 0xffff;
+			self->contentPalette[7] = 0xaaaaaa;
+			self->contentPalette[8] = 0x555555;
+			self->contentPalette[9] = 0xaa0000;
+			self->contentPalette[10] = 0xaa00;
+			self->contentPalette[11] = 0xaaaa00;
+			self->contentPalette[12] = 0xaa;
+			self->contentPalette[13] = 0xaa00aa;
+			self->contentPalette[14] = 0xaaaa;
 		}
 	}
-	self->contentPalette[(1 << bitplanes) - 1] = 0;
+	self->contentPalette[(1 << bitplanes) - 1] = 0x0;
 }
 
 static bool RECOIL_IsXimg(uint8_t const *content)
@@ -15842,7 +16468,7 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 			if (count == 0) {
 				if (contentOffset + 1 >= contentLength)
 					return false;
-				if (content[contentOffset++] != 128)
+				if (content[contentOffset++] != 0x80)
 					return false;
 				count = content[contentOffset++];
 				if (count == 0)
@@ -15850,7 +16476,7 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 			}
 			if (contentOffset + 2 >= contentLength)
 				return false;
-			self->pixels[i] = content[contentOffset + 2] << 16 | content[contentOffset + 1] << 8 | content[contentOffset];
+			self->pixels[i] = RECOIL_GetB8G8R8Color(content, contentOffset);
 			contentOffset += 3;
 			count--;
 		}
@@ -15858,10 +16484,14 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 	}
 	int xRatio = content[8] << 8 | content[9];
 	int yRatio = content[10] << 8 | content[11];
-	if (bitplanes <= 2 && width <= 640 && height <= 200 && yRatio * 2 > xRatio * 3)
-		RECOIL_SetSize(self, width, height << 1, RECOILResolution_ST1X2, 1);
-	else if (bitplanes <= 8 && width <= 320 && height <= 480 && xRatio * 2 > yRatio * 3)
-		RECOIL_SetSize(self, width << 1, height, RECOILResolution_TT2X1, 1);
+	if (bitplanes <= 2 && width <= 640 && height <= 200 && yRatio * 2 > xRatio * 3) {
+		if (!RECOIL_SetSize(self, width, height << 1, RECOILResolution_ST1X2, 1))
+			return false;
+	}
+	else if (bitplanes <= 8 && width <= 320 && height <= 480 && xRatio * 2 > yRatio * 3) {
+		if (!RECOIL_SetSize(self, width << 1, height, RECOILResolution_TT2X1, 1))
+			return false;
+	}
 	else if (!RECOIL_SetSizeStOrFalcon(self, width, height, bitplanes, true))
 		return false;
 	ImgStream rle;
@@ -15873,9 +16503,9 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 	bool chunky = false;
 	if (headerLength == 28 && RECOIL_IsStringAt(content, 16, "TIMG") && content[20] == 0 && content[21] == 3 && content[22] == 0 && content[24] == 0 && content[26] == 0) {
 		switch (bitplanes << 24 | content[23] << 16 | content[25] << 8 | content[27]) {
-		case 251987205:
-		case 268764677:
-		case 403179528:
+		case 0xf050505:
+		case 0x10050605:
+		case 0x18080808:
 			break;
 		default:
 			return false;
@@ -15895,16 +16525,16 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 				for (int i = 0; i < 1 << bitplanes; i++)
 					self->contentPalette[i] = RECOIL_GetStVdiColor(content, 22 + i * 6);
 			}
-			else if (headerLength == 54 && RECOIL_IsStringAt(content, 16, "STTT") && content[20] == 0 && content[21] == 16)
+			else if (headerLength == 54 && RECOIL_IsStringAt(content, 16, "STTT") && content[20] == 0 && content[21] == 0x10)
 				return RECOIL_DecodeSttt(self, &rle, width, bytesPerBitplane);
 			else if (bitplanes == 8) {
 				if (headerLength == 22 && RECOIL_IsXimg(content))
-					RECOIL_SetGrayscalePalette(self, 255);
+					RECOIL_SetGrayscalePalette(self, 0xff);
 				else {
-					int rgb = 16777215;
+					int rgb = 0xffffff;
 					for (int c = 0; c < 256; c++) {
 						self->contentPalette[c] = rgb;
-						for (int mask = 8421504;; mask >>= 1) {
+						for (int mask = 0x808080;; mask >>= 1) {
 							rgb ^= mask;
 							if ((rgb & mask) == 0)
 								break;
@@ -15914,7 +16544,7 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 			}
 			else if (bitplanes > 2 && bitplanes != 4)
 				return false;
-			else if (headerLength == 50 && content[16] == 0 && content[17] == 128)
+			else if (headerLength == 50 && content[16] == 0 && content[17] == 0x80)
 				RECOIL_SetStPalette(self, content, 18, 16, 0);
 			else
 				RECOIL_SetDefaultStPalette(self, bitplanes);
@@ -15962,11 +16592,11 @@ static bool RECOIL_DecodeStImg(RECOIL *self, uint8_t const *content, int content
 					c = RECOIL_GetB5G5R5Color(c);
 					break;
 				case 16:
-					c = (c & 31) << 19 | (c & 2016) << 5 | (c >> 8 & 248);
-					c |= (c >> 5 & 458759) | (c >> 6 & 768);
+					c = (c & 0x1f) << 19 | (c & 0x7e0) << 5 | (c >> 8 & 0xf8);
+					c |= (c >> 5 & 0x70007) | (c >> 6 & 0x300);
 					break;
 				case 24:
-					c = (c & 255) << 16 | (c & 65280) | c >> 16;
+					c = (c & 0xff) << 16 | (c & 0xff00) | c >> 16;
 					break;
 				default:
 					c = self->contentPalette[c];
@@ -16030,12 +16660,12 @@ static bool RECOIL_DecodeP3c(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_UnpackLz4(const RECOIL *self, uint8_t const *content, int contentLength, uint8_t *unpacked, int unpackedLength)
 {
-	if (contentLength < 11 || content[0] != 4 || content[1] != 34 || content[2] != 77 || content[3] != 24 || (content[4] & 195) != 64)
+	if (contentLength < 11 || content[0] != 0x4 || content[1] != 0x22 || content[2] != 0x4d || content[3] != 0x18 || (content[4] & 0xc3) != 0x40)
 		return false;
 	Lz4Stream stream;
 	stream.base.content = content;
 	stream.base.contentOffset = 7;
-	if ((content[4] & 8) != 0)
+	if ((content[4] & 0x8) != 0)
 		stream.base.contentOffset += 8;
 	stream.unpacked = unpacked;
 	stream.unpackedOffset = 0;
@@ -16049,7 +16679,7 @@ static bool RECOIL_UnpackLz4(const RECOIL *self, uint8_t const *content, int con
 		if (blockSize == 0)
 			break;
 		if (blockSize >> 31 != 0) {
-			if (!Lz4Stream_Copy(&stream, blockSize & 2147483647))
+			if (!Lz4Stream_Copy(&stream, blockSize & 0x7fffffff))
 				return false;
 			continue;
 		}
@@ -16071,19 +16701,15 @@ static bool RECOIL_UnpackLz4(const RECOIL *self, uint8_t const *content, int con
 			distance += Stream_ReadByte(&stream.base) << 8;
 			if (distance == 0)
 				return false;
-			count = Lz4Stream_ReadCount(&stream, token & 15);
-			if (count < 0)
+			count = Lz4Stream_ReadCount(&stream, token & 0xf);
+			if (count < 0 || count > unpackedLength - stream.unpackedOffset - 4 || !RECOIL_CopyPrevious(unpacked, stream.unpackedOffset, distance, count + 4))
 				return false;
-			count += 4;
-			int nextOffset = stream.unpackedOffset + count;
-			if (nextOffset > unpackedLength || !RECOIL_CopyPrevious(unpacked, stream.unpackedOffset, distance, count))
-				return false;
-			stream.unpackedOffset = nextOffset;
+			stream.unpackedOffset = stream.unpackedOffset + count + 4;
 		}
-		if ((content[4] & 16) != 0)
+		if ((content[4] & 0x10) != 0)
 			stream.base.contentOffset += 4;
 	}
-	if ((content[4] & 4) != 0)
+	if ((content[4] & 0x4) != 0)
 		stream.base.contentOffset += 4;
 	return stream.base.contentOffset == contentLength && stream.unpackedOffset == unpackedLength;
 }
@@ -16154,13 +16780,14 @@ static bool RECOIL_DecodeStSpc(RECOIL *self, uint8_t const *content, int content
 	rle.base.base.base.contentLength = contentLength;
 	if (!RECOIL_UnpackSpc(&rle.base, unpacked))
 		return false;
-	int contentOffset = 12 + RECOIL_Get32BigEndian(content, 4);
-	if (contentOffset < 12)
+	int contentOffset = RECOIL_Get32BigEndian(content, 4);
+	if (contentOffset < 0 || contentOffset > 2147483635)
 		return false;
+	contentOffset += 12;
 	for (int unpackedOffset = 32000; unpackedOffset < 51104;) {
 		if (contentOffset >= contentLength - 1)
 			return false;
-		int got = (content[contentOffset] & 127) << 8 | content[contentOffset + 1];
+		int got = (content[contentOffset] & 0x7f) << 8 | content[contentOffset + 1];
 		contentOffset += 2;
 		for (int i = 0; i < 16; i++) {
 			if ((got >> i & 1) == 0) {
@@ -16200,12 +16827,13 @@ static bool RECOIL_DecodeSps(RECOIL *self, uint8_t const *content, int contentLe
 	}
 	else if (!RECOIL_UnpackSpc(&rle.base, unpacked))
 		return false;
+	int contentOffset = RECOIL_Get32BigEndian(content, 4);
+	if (contentOffset < 0 || contentOffset > 2147483635)
+		return false;
 	BitStream bitStream;
 	BitStream_Construct(&bitStream);
 	bitStream.base.content = content;
-	bitStream.base.contentOffset = 12 + RECOIL_Get32BigEndian(content, 4);
-	if (bitStream.base.contentOffset < 12)
-		return false;
+	bitStream.base.contentOffset = 12 + contentOffset;
 	bitStream.base.contentLength = contentLength;
 	for (int unpackedOffset = 32000; unpackedOffset < 51104;) {
 		int got = BitStream_ReadBits(&bitStream, 14);
@@ -16222,7 +16850,7 @@ static bool RECOIL_DecodeSps(RECOIL *self, uint8_t const *content, int contentLe
 					return false;
 			}
 			unpacked[unpackedOffset] = (uint8_t) (rgb >> 6);
-			unpacked[unpackedOffset + 1] = (uint8_t) ((rgb & 63) + (rgb & 56));
+			unpacked[unpackedOffset + 1] = (uint8_t) ((rgb & 0x3f) + (rgb & 0x38));
 			unpackedOffset += 2;
 		}
 	}
@@ -16249,13 +16877,13 @@ static bool RECOIL_DecodeSpxV2(RECOIL *self, uint8_t const *content, int content
 		free(unpacked);
 		return false;
 	}
-	if (paletteOffset == 98336 && unpackedLength == 155552) {
-		bool returnValue = RECOIL_DecodeSpuVariable(self, unpacked, 597, 160, 98240, false);
+	if (paletteOffset == 0x18020 && unpackedLength == 0x25fa0) {
+		bool returnValue = RECOIL_DecodeSpuVariable(self, unpacked, 597, 160, 0x17fc0, false);
 		free(unpacked);
 		return returnValue;
 	}
 	int height = (unpackedLength - paletteOffset) / 96;
-	bool returnValue = paletteOffset >= 320 + height * 160 && RECOIL_DecodeSpuVariable(self, unpacked, height, 320, paletteOffset, false);
+	bool returnValue = height < 419430 && paletteOffset >= 320 + height * 160 && RECOIL_DecodeSpuVariable(self, unpacked, height, 320, paletteOffset, false);
 	free(unpacked);
 	return returnValue;
 }
@@ -16299,7 +16927,7 @@ static bool RECOIL_DecodeSpx(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	}
 	bitmapLength -= 160;
-	if (bitmapLength <= 0 || bitmapLength % 160 != 0)
+	if (bitmapLength <= 0 || bitmapLength > 67108864 || bitmapLength % 160 != 0)
 		return false;
 	int height = bitmapLength / 160;
 	uint8_t *unpacked = (uint8_t *) malloc((height << 8) * sizeof(uint8_t));
@@ -16313,7 +16941,7 @@ static bool RECOIL_DecodeSpx(RECOIL *self, uint8_t const *content, int contentLe
 		}
 	}
 	if (content[5] == 0) {
-		if (paletteLength != height * 96) {
+		if (paletteLength != height * 96 || paletteOffset + paletteLength > contentLength) {
 			free(unpacked);
 			return false;
 		}
@@ -16341,12 +16969,12 @@ static bool RECOIL_DecodePci(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength != 115648)
 		return false;
-	RECOIL_SetSize(self, 352, 278, RECOIL_IsStePalette(content, 97856, 8896) ? RECOILResolution_STE1X1 : RECOILResolution_ST1X1, 2);
+	RECOIL_SetSize(self, 352, 278, RECOIL_IsStePalette(content, 0x17e40, 8896) ? RECOILResolution_STE1X1 : RECOILResolution_ST1X1, 2);
 	int bitmapOffset = 0;
 	for (int y = 0; y < 556; y++) {
 		if (y == 278)
-			bitmapOffset = 48928;
-		RECOIL_SetStPalette(self, content, 97856 + (y << 5), 16, 0);
+			bitmapOffset = 0xbf20;
+		RECOIL_SetStPalette(self, content, 0x17e40 + (y << 5), 16, 0);
 		for (int x = 0; x < 352; x++)
 			self->pixels[y * 352 + x] = self->contentPalette[RECOIL_GetStLowSeparateBitplanes(content, bitmapOffset, 12232, x)];
 		bitmapOffset += 44;
@@ -16378,7 +17006,7 @@ static void RECOIL_DecodePcsScreen(RECOIL *self, uint8_t const *unpacked, int pi
 
 static bool RECOIL_DecodePcs(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 18 || content[0] != 1 || content[1] != 64 || content[2] != 0 || content[3] != 200)
+	if (contentLength < 18 || content[0] != 0x1 || content[1] != 0x40 || content[2] != 0x0 || content[3] != 0xc8)
 		return false;
 	PcsStream rle;
 	PcsStream_Construct(&rle);
@@ -16389,7 +17017,7 @@ static bool RECOIL_DecodePcs(RECOIL *self, uint8_t const *content, int contentLe
 	if (!PcsStream_UnpackPcs(&rle, unpacked1))
 		return false;
 	if (content[4] == 0) {
-		RECOIL_SetSize(self, 320, 199, RECOIL_IsStePalette(unpacked1, 32000, 9616) ? RECOILResolution_STE1X1 : RECOILResolution_ST1X1, 1);
+		RECOIL_SetSize(self, 320, 199, RECOIL_IsStePalette(unpacked1, 32000, 9568) ? RECOILResolution_STE1X1 : RECOILResolution_ST1X1, 1);
 		RECOIL_DecodePcsScreen(self, unpacked1, 0);
 		return true;
 	}
@@ -16404,7 +17032,7 @@ static bool RECOIL_DecodePcs(RECOIL *self, uint8_t const *content, int contentLe
 		for (int i = 32000; i < 51136; i++)
 			unpacked2[i] ^= unpacked1[i];
 	}
-	RECOIL_SetSize(self, 320, 199, RECOIL_IsStePalette(unpacked1, 32000, 9616) || RECOIL_IsStePalette(unpacked2, 32000, 9616) ? RECOILResolution_STE1X1 : RECOILResolution_ST1X1, 2);
+	RECOIL_SetSize(self, 320, 199, RECOIL_IsStePalette(unpacked1, 32000, 9568) || RECOIL_IsStePalette(unpacked2, 32000, 9568) ? RECOILResolution_STE1X1 : RECOILResolution_ST1X1, 2);
 	RECOIL_DecodePcsScreen(self, unpacked1, 0);
 	RECOIL_DecodePcsScreen(self, unpacked2, 63680);
 	return RECOIL_ApplyBlend(self);
@@ -16412,7 +17040,7 @@ static bool RECOIL_DecodePcs(RECOIL *self, uint8_t const *content, int contentLe
 
 static uint8_t const *RECOIL_UnpackPbx(const RECOIL *self, uint8_t const *content, int contentLength, uint8_t *unpacked, int bitmapOffset, int bytesPer16Pixels, int unpackedLength)
 {
-	if (content[4] != 128 || content[5] != 1)
+	if (content[4] != 0x80 || content[5] != 1)
 		return contentLength == unpackedLength ? content : NULL;
 	PackBitsStream rle;
 	PackBitsStream_Construct(&rle);
@@ -16473,25 +17101,25 @@ static bool RECOIL_DecodePbx(RECOIL *self, uint8_t const *content, int contentLe
 	case 1:
 		RECOIL_SetSize(self, 640, 400, RECOILResolution_ST1X2, 1);
 		return RECOIL_DecodePbx01(self, content, contentLength, 2, 2);
-	case 128:
+	case 0x80:
 		{
 			uint8_t unpacked[44928];
-			uint8_t const *source = RECOIL_UnpackPbx(self, content, contentLength, unpacked, 12928, 8, 44928);
+			uint8_t const *source = RECOIL_UnpackPbx(self, content, contentLength, unpacked, 0x3280, 8, 44928);
 			if (source == NULL)
 				return false;
 			RECOIL_SetSize(self, 320, 200, RECOILResolution_ST1X1, 1);
-			RECOIL_DecodePbx8(self, source, 128, 12928, 0);
+			RECOIL_DecodePbx8(self, source, 128, 0x3280, 0);
 			return true;
 		}
-	case 129:
+	case 0x81:
 		{
 			uint8_t unpacked[57728];
-			uint8_t const *source = RECOIL_UnpackPbx(self, content, contentLength, unpacked, 25728, 8, 57728);
+			uint8_t const *source = RECOIL_UnpackPbx(self, content, contentLength, unpacked, 0x6480, 8, 57728);
 			if (source == NULL)
 				return false;
 			RECOIL_SetSize(self, 320, 200, RECOILResolution_ST1X1, 2);
-			RECOIL_DecodePbx8(self, source, 128, 25728, 0);
-			RECOIL_DecodePbx8(self, source, 12928, 25728, 64000);
+			RECOIL_DecodePbx8(self, source, 128, 0x6480, 0);
+			RECOIL_DecodePbx8(self, source, 0x3280, 0x6480, 64000);
 			return RECOIL_ApplyBlend(self);
 		}
 	default:
@@ -16517,8 +17145,8 @@ static void RECOIL_DecodeMppScreen(RECOIL *self, uint8_t const *content, int pal
 		int changeColor = 0;
 		for (int x = 0; x < self->width; x++) {
 			if (x == changeX) {
-				static const uint8_t RIGHT_BORDER_COLOR[4] = { 32, 16, 32, 127 };
-				palette[changeColor & 15] = changeColor == RIGHT_BORDER_COLOR[mode] ? 0 : MppPaletteStream_Read(&paletteStream);
+				static const uint8_t RIGHT_BORDER_COLOR[4] = { 0x20, 0x10, 0x20, 0x7f };
+				palette[changeColor & 0xf] = changeColor == RIGHT_BORDER_COLOR[mode] ? 0 : MppPaletteStream_Read(&paletteStream);
 				switch (mode) {
 				case 0:
 				case 3:
@@ -16617,7 +17245,7 @@ static bool RECOIL_DecodeHrm(RECOIL *self, uint8_t const *content, int contentLe
 				self->pixels[pixelsOffset] = rgb;
 			else {
 				int rgb1 = self->pixels[pixelsOffset - 640];
-				self->pixels[pixelsOffset] = self->pixels[pixelsOffset - 640] = (rgb1 & rgb) + ((rgb1 ^ rgb) >> 1 & 8355711);
+				self->pixels[pixelsOffset] = self->pixels[pixelsOffset - 640] = (rgb1 & rgb) + ((rgb1 ^ rgb) >> 1 & 0x7f7f7f);
 			}
 		}
 	}
@@ -16637,7 +17265,7 @@ static bool RECOIL_DecodeStIcn(RECOIL *self, uint8_t const *content, int content
 	if (height <= 0 || height >= 256)
 		return false;
 	int size = IcnParser_ParseDefine(&parser, "ICONSIZE");
-	if (size != ((width + 15) >> 4) * height)
+	if (size != ((width + 0xf) >> 4) * height)
 		return false;
 	if (!IcnParser_ExpectAfterWhitespace(&parser, "int") || !IcnParser_ExpectAfterWhitespace(&parser, "image[ICONSIZE]") || !IcnParser_ExpectAfterWhitespace(&parser, "=") || !IcnParser_ExpectAfterWhitespace(&parser, "{"))
 		return false;
@@ -16658,7 +17286,7 @@ static bool RECOIL_DecodeStIcn(RECOIL *self, uint8_t const *content, int content
 	if (!IcnParser_ExpectAfterWhitespace(&parser, "};"))
 		return false;
 	RECOIL_SetSize(self, width, height, RECOILResolution_ST1X1, 1);
-	return RECOIL_DecodeBlackAndWhite(self, bitmap, 0, size << 1, true, 16777215);
+	return RECOIL_DecodeBlackAndWhite(self, bitmap, 0, size << 1, true, 0xffffff);
 }
 
 static bool RECOIL_DecodeIm(RECOIL *self, uint8_t const *content, int contentLength)
@@ -16711,9 +17339,9 @@ static bool RECOIL_DecodeCe(RECOIL *self, uint8_t const *content, int contentLen
 			for (int x = 0; x < 320; x++) {
 				int offset = 22 + x * 200 + y;
 				int rgb = content[offset] << 16 | content[64000 + offset] << 8 | content[128000 + offset];
-				if ((rgb & 12632256) != 0)
+				if ((rgb & 0xc0c0c0) != 0)
 					return false;
-				self->pixels[y * 320 + x] = rgb << 2 | (rgb >> 4 & 197379);
+				self->pixels[y * 320 + x] = rgb << 2 | (rgb >> 4 & 0x30303);
 			}
 		}
 		return true;
@@ -16725,7 +17353,7 @@ static bool RECOIL_DecodeCe(RECOIL *self, uint8_t const *content, int contentLen
 			for (int x = 0; x < 640; x++) {
 				int offset = (11 + x * 200 + y) << 1;
 				int c = content[offset] << 8 | content[offset + 1];
-				if (c >= 32768)
+				if (c >= 0x8000)
 					return false;
 				offset = y * 1280 + x;
 				self->pixels[offset + 640] = self->pixels[offset] = RECOIL_GetR5G5B5Color(c);
@@ -16741,7 +17369,7 @@ static bool RECOIL_DecodeCe(RECOIL *self, uint8_t const *content, int contentLen
 				int b = content[22 + x * 400 + (y & 1) * 200 + (y >> 1)];
 				if (b > 191)
 					return false;
-				self->pixels[y * 640 + x] = b * 4 / 3 * 65793;
+				self->pixels[y * 640 + x] = b * 4 / 3 * 0x10101;
 			}
 		}
 		return true;
@@ -16752,11 +17380,11 @@ static bool RECOIL_DecodeCe(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodeIbi(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if ((contentLength != 704 && contentLength != 1600) || content[0] != 'I' || content[1] != 'C' || content[2] != 'B' || (content[3] != 'I' && content[3] != '3') || content[8] != 0 || content[9] != 32 || content[10] != 0 || content[11] != 32)
+	if ((contentLength != 704 && contentLength != 1600) || content[0] != 'I' || content[1] != 'C' || content[2] != 'B' || (content[3] != 'I' && content[3] != '3') || content[8] != 0 || content[9] != 0x20 || content[10] != 0 || content[11] != 0x20)
 		return false;
 	RECOIL_SetSize(self, 32, 32, RECOILResolution_FALCON1X1, 1);
 	RECOIL_SetDefaultStPalette(self, 4);
-	RECOIL_DecodeBitplanes(self, content, 64, 16, 4, 0, 32, 32);
+	RECOIL_DecodeBitplanes(self, content, 0x40, 16, 4, 0, 32, 32);
 	return true;
 }
 
@@ -16775,7 +17403,7 @@ static bool RECOIL_DecodeBw(RECOIL *self, uint8_t const *content, int contentLen
 
 static bool RECOIL_DecodeFalconHir(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 11 || content[0] != 15 || content[1] != 15 || content[2] != 0 || content[3] != 1 || content[8] != 0 || content[9] != 1)
+	if (contentLength < 11 || content[0] != 0xf || content[1] != 0xf || content[2] != 0 || content[3] != 1 || content[8] != 0 || content[9] != 1)
 		return false;
 	int width = content[4] << 8 | content[5];
 	int height = content[6] << 8 | content[7];
@@ -16786,7 +17414,7 @@ static bool RECOIL_DecodeFalconHir(RECOIL *self, uint8_t const *content, int con
 		int b = content[10 + i];
 		if (b >= 128)
 			return false;
-		self->pixels[i] = b * 131586;
+		self->pixels[i] = b * 0x20202;
 	}
 	return true;
 }
@@ -16806,7 +17434,7 @@ static bool RECOIL_DecodeRw(RECOIL *self, uint8_t const *content, int contentLen
 	default:
 		return false;
 	}
-	RECOIL_SetGrayscalePalette(self, 255);
+	RECOIL_SetGrayscalePalette(self, 0xff);
 	RECOIL_DecodeBytes(self, content, 0);
 	return true;
 }
@@ -16826,11 +17454,11 @@ static bool RECOIL_DecodeIim(RECOIL *self, uint8_t const *content, int contentLe
 	int pixelsLength = width * height;
 	switch (content[9]) {
 	case 0:
-		return RECOIL_SetSize(self, width, height, RECOILResolution_FALCON1X1, 1) && RECOIL_DecodeBlackAndWhite(self, content, 16, contentLength, false, 16777215);
+		return RECOIL_SetSize(self, width, height, RECOILResolution_FALCON1X1, 1) && RECOIL_DecodeBlackAndWhite(self, content, 16, contentLength, false, 0xffffff);
 	case 1:
 		if (contentLength != 16 + pixelsLength || !RECOIL_SetSize(self, width, height, RECOILResolution_FALCON1X1, 1))
 			return false;
-		RECOIL_SetGrayscalePalette(self, 255);
+		RECOIL_SetGrayscalePalette(self, 0xff);
 		RECOIL_DecodeBytes(self, content, 16);
 		return true;
 	case 4:
@@ -16902,7 +17530,7 @@ static bool RECOIL_DecodeDc1(RECOIL *self, uint8_t const *content, int contentLe
 	if (compression > 3)
 		return false;
 	uint8_t unpacked[64000];
-	int contentOffset = 1038;
+	int contentOffset = 0x40e;
 	int valueBytes = 1 << (compression - 1);
 	int repeatCount = 0;
 	for (int bitplane = 0; bitplane < 16; bitplane += 2) {
@@ -17016,12 +17644,12 @@ static bool RECOIL_DecodeTru(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeTg1(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength >= 20 && RECOIL_IsStringAt(content, 0, "COKE format.") && content[16] == 0 && content[17] == 18 && RECOIL_DecodeFalconTrueColorVariable(self, content, contentLength, 12, 18);
+	return contentLength >= 20 && RECOIL_IsStringAt(content, 0, "COKE format.") && content[16] == 0 && content[17] == 0x12 && RECOIL_DecodeFalconTrueColorVariable(self, content, contentLength, 12, 18);
 }
 
 static bool RECOIL_DecodeTcp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength >= 218 && RECOIL_IsStringAt(content, 0, "TRUECOLR") && content[12] == 0 && content[13] == 18 && content[14] == 0 && content[15] == 1 && content[16] == 0 && content[17] == 1 && RECOIL_IsStringAt(content, 18, "PICT") && RECOIL_DecodeFalconTrueColorVariable(self, content, contentLength, 28, 216);
+	return contentLength >= 218 && RECOIL_IsStringAt(content, 0, "TRUECOLR") && content[12] == 0 && content[13] == 0x12 && content[14] == 0 && content[15] == 1 && content[16] == 0 && content[17] == 1 && RECOIL_IsStringAt(content, 0x12, "PICT") && RECOIL_DecodeFalconTrueColorVariable(self, content, contentLength, 0x1c, 0xd8);
 }
 
 static bool RECOIL_DecodeTre(RECOIL *self, uint8_t const *content, int contentLength)
@@ -17087,7 +17715,7 @@ static bool RECOIL_DecodeRag(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_DecodeBitplanes(self, content, 30 + paletteLength, bytesPerLine, bitplanes, 0, width, height);
 		return true;
 	case 16:
-		return paletteLength == 1024 && contentLength >= 1054 + width * height * 2 && RECOIL_DecodeFalconTrueColor(self, content, 1054, width, height, RECOILResolution_FALCON1X1);
+		return paletteLength == 1024 && contentLength >= 0x41e + width * height * 2 && RECOIL_DecodeFalconTrueColor(self, content, 0x41e, width, height, RECOILResolution_FALCON1X1);
 	default:
 		return false;
 	}
@@ -17108,7 +17736,7 @@ static bool RECOIL_DecodeRagc(RECOIL *self, uint8_t const *content, int contentL
 
 static bool RECOIL_DecodeFalconFun(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 14 || content[0] != 0 || content[1] != 10 || content[2] != 207 || content[3] != 226 || content[8] != 0)
+	if (contentLength < 14 || content[0] != 0 || content[1] != 0xa || content[2] != 0xcf || content[3] != 0xe2 || content[8] != 0)
 		return false;
 	int width = content[4] << 8 | content[5];
 	if ((width & 15) != 0)
@@ -17141,7 +17769,7 @@ static bool RECOIL_DecodeFalconFun(RECOIL *self, uint8_t const *content, int con
 
 static bool RECOIL_DecodeEsm(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 812 || content[0] != 'T' || content[1] != 'M' || content[2] != 'S' || content[3] != 0 || content[4] != 3 || content[5] != 44 || content[10] != 0)
+	if (contentLength < 812 || content[0] != 'T' || content[1] != 'M' || content[2] != 'S' || content[3] != 0 || content[4] != 3 || content[5] != 0x2c || content[10] != 0)
 		return false;
 	int width = content[6] << 8 | content[7];
 	int height = content[8] << 8 | content[9];
@@ -17150,19 +17778,19 @@ static bool RECOIL_DecodeEsm(RECOIL *self, uint8_t const *content, int contentLe
 	int pixelsLength = width * height;
 	switch (content[11]) {
 	case 1:
-		return RECOIL_DecodeBlackAndWhite(self, content, 812, contentLength, false, 16777215);
+		return RECOIL_DecodeBlackAndWhite(self, content, 0x32c, contentLength, false, 0xffffff);
 	case 8:
-		if (contentLength != 812 + pixelsLength)
+		if (contentLength != 0x32c + pixelsLength)
 			return false;
 		for (int i = 0; i < 256; i++)
-			self->contentPalette[i] = content[36 + i] << 16 | content[292 + i] << 8 | content[548 + i];
+			self->contentPalette[i] = content[0x24 + i] << 16 | content[0x124 + i] << 8 | content[0x224 + i];
 		for (int i = 0; i < pixelsLength; i++)
-			self->pixels[i] = self->contentPalette[content[812 + i]];
+			self->pixels[i] = self->contentPalette[content[0x32c + i]];
 		return true;
 	case 24:
-		if (contentLength != 812 + pixelsLength * 3)
+		if (contentLength != 0x32c + pixelsLength * 3)
 			return false;
-		RECOIL_DecodeR8G8B8Colors(content, 812, pixelsLength, self->pixels, 0);
+		RECOIL_DecodeR8G8B8Colors(content, 0x32c, pixelsLength, self->pixels, 0);
 		return true;
 	default:
 		return false;
@@ -17192,7 +17820,7 @@ static bool RECOIL_DecodeFalconPix(RECOIL *self, uint8_t const *content, int con
 	int pixelsLength;
 	switch (bitplanes) {
 	case 1:
-		return content[6] == 1 && RECOIL_SetSizeStOrFalcon(self, width, height, 1, false) && RECOIL_DecodeBlackAndWhite(self, content, contentOffset, contentLength, true, 16777215);
+		return content[6] == 1 && RECOIL_SetSizeStOrFalcon(self, width, height, 1, false) && RECOIL_DecodeBlackAndWhite(self, content, contentOffset, contentLength, true, 0xffffff);
 	case 2:
 	case 4:
 		;
@@ -17269,9 +17897,9 @@ static bool RECOIL_DecodeFalconPnt(RECOIL *self, uint8_t const *content, int con
 		return false;
 	int width = content[8] << 8 | content[9];
 	int height = content[10] << 8 | content[11];
-	if (width <= 0 || height > 134217728 / width)
-		return false;
 	int bitplanes = content[13];
+	if (width <= 0 || height > 134217728 / width || height * bitplanes > 0x7fffffff / width)
+		return false;
 	int unpackedLength = ((width + 15) >> 4 << 1) * height * bitplanes;
 	switch (content[15]) {
 	case 0:
@@ -17297,17 +17925,17 @@ static bool RECOIL_DecodeUimg(RECOIL *self, uint8_t const *content, int contentL
 	if (contentLength < 15 || !RECOIL_IsStringAt(content, 0, "UIMG") || content[6] != 0)
 		return false;
 	int palette = content[7];
-	if (palette > 3)
+	if (palette > 4)
 		return false;
 	int depth = content[8];
 	int chunk = content[9];
 	int width = content[10] << 8 | content[11];
 	int height = content[12] << 8 | content[13];
-	static const uint8_t PALETTE_UNIT[4] = { 0, 2, 2, 4 };
+	static const uint8_t PALETTE_UNIT[5] = { 0, 2, 2, 4, 6 };
 	int bitmapOffset = 14 + (PALETTE_UNIT[palette] << depth);
 	int pixelsLength = width * height;
 	switch (chunk) {
-	case 255:
+	case 0xff:
 	case 0:
 		if (palette == 0 || depth > 8 || (width & 15) != 0 || contentLength != bitmapOffset + (pixelsLength >> 3) * depth)
 			return false;
@@ -17348,6 +17976,12 @@ static bool RECOIL_DecodeUimg(RECOIL *self, uint8_t const *content, int contentL
 		memset(self->contentPalette, 0, sizeof(self->contentPalette));
 		RECOIL_SetFalconPalette(self, content, 14, 1 << depth);
 		break;
+	case 4:
+		if (!RECOIL_SetSize(self, width, height, RECOILResolution_FALCON1X1, 1))
+			return false;
+		memset(self->contentPalette, 0, sizeof(self->contentPalette));
+		RECOIL_SetStVdiPalette(self, content, 14, 1 << depth, depth);
+		break;
 	default:
 		return false;
 	}
@@ -17368,7 +18002,7 @@ static bool RECOIL_DecodeUimg(RECOIL *self, uint8_t const *content, int contentL
 	case 4:
 		RECOIL_DecodeR8G8G8X8Colors(self, content, 15, pixelsLength);
 		return true;
-	case 255:
+	case 0xff:
 		switch (depth) {
 		case 1:
 			RECOIL_DecodeBitplanes(self, content, bitmapOffset, width >> 3, 1, 0, width, height);
@@ -17389,8 +18023,8 @@ static bool RECOIL_DecodeUimg(RECOIL *self, uint8_t const *content, int contentL
 
 static void RECOIL_SetOcsColor(RECOIL *self, int c, int r, int gb)
 {
-	int rgb = (r & 15) << 16 | (gb & 240) << 4 | (gb & 15);
-	self->contentPalette[c] = rgb * 17;
+	int rgb = (r & 0xf) << 16 | (gb & 0xf0) << 4 | (gb & 0xf);
+	self->contentPalette[c] = rgb * 0x11;
 }
 
 static void RECOIL_SetOcsPalette(RECOIL *self, uint8_t const *content, int contentOffset, int colors)
@@ -17404,12 +18038,12 @@ static void RECOIL_SetOcsPalette(RECOIL *self, uint8_t const *content, int conte
 
 static bool RECOIL_DecodeInfo(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 98 || content[0] != 227 || content[1] != 16 || content[2] != 0 || content[3] != 1)
+	if (contentLength < 98 || content[0] != 0xe3 || content[1] != 0x10 || content[2] != 0 || content[3] != 1)
 		return false;
-	static const int OS1_PALETTE[4] = { 5614335, 16777215, 0, 16746496 };
-	static const int OS2_PALETTE[8] = { 9803157, 0, 16777215, 3893154, 8092539, 11513775, 11178108, 16755095 };
+	static const int OS1_PALETTE[4] = { 0x55aaff, 0xffffff, 0x0, 0xff8800 };
+	static const int OS2_PALETTE[8] = { 0x959595, 0x0, 0xffffff, 0x3b67a2, 0x7b7b7b, 0xafafaf, 0xaa907c, 0xffa997 };
 	int const *palette;
-	switch (RECOIL_Get32BigEndian(content, 44)) {
+	switch (RECOIL_Get32BigEndian(content, 0x2c)) {
 	case 0:
 		palette = OS1_PALETTE;
 		break;
@@ -17419,7 +18053,9 @@ static bool RECOIL_DecodeInfo(RECOIL *self, uint8_t const *content, int contentL
 	default:
 		return false;
 	}
-	int contentOffset = RECOIL_Get32BigEndian(content, 66) == 0 ? 78 : 134;
+	int contentOffset = RECOIL_Get32BigEndian(content, 0x42) == 0 ? 0x4e : 134;
+	if (contentLength < contentOffset + 0x14)
+		return false;
 	int width = content[contentOffset + 4] << 8 | content[contentOffset + 5];
 	int height = content[contentOffset + 6] << 8 | content[contentOffset + 7];
 	int bitplanes = content[contentOffset + 8] << 8 | content[contentOffset + 9];
@@ -17435,7 +18071,7 @@ static bool RECOIL_DecodeInfo(RECOIL *self, uint8_t const *content, int contentL
 	}
 	int bytesPerLine = (width + 15) >> 4 << 1;
 	int bitplaneLength = height * bytesPerLine;
-	contentOffset += 20;
+	contentOffset += 0x14;
 	return contentLength >= contentOffset + bitplanes * bitplaneLength && RECOIL_DecodeAmigaPlanar(self, content, contentOffset, width, height, RECOILResolution_AMIGA1X2, bitplanes, palette);
 }
 
@@ -17470,7 +18106,7 @@ static bool RECOIL_DecodeAbkSprite(RECOIL *self, uint8_t const *content, int con
 		int spriteHeight = content[contentOffset + 2] << 8 | content[contentOffset + 3];
 		int bitplanes = content[contentOffset + 5];
 		int bytesPerLine = spriteWidth >> 3;
-		int bitplaneLength = height * bytesPerLine;
+		int bitplaneLength = spriteHeight * bytesPerLine;
 		for (int y = 0; y < spriteHeight; y++) {
 			for (int x = 0; x < spriteWidth; x++)
 				self->pixels[y * width + left + x] = self->contentPalette[RECOIL_GetBitplanePixel(content, contentOffset + 10 + y * bytesPerLine + (x >> 3), x, bitplanes, bitplaneLength)];
@@ -17497,36 +18133,38 @@ static bool RECOIL_DecodeAbk(RECOIL *self, uint8_t const *content, int contentLe
 	default:
 		return false;
 	}
-	if (content[3] != 'k' || contentLength < 135 || !RECOIL_IsStringAt(content, 12, "Pac.Pic") || content[110] != 6 || content[111] != 7 || content[112] != 25 || content[113] != 99 || content[124] != 0)
+	if (content[3] != 'k' || contentLength < 135 || !RECOIL_IsStringAt(content, 12, "Pac.Pic") || content[0x6e] != 0x6 || content[0x6f] != 0x7 || content[0x70] != 0x19 || content[0x71] != 0x63 || content[0x7c] != 0)
 		return false;
-	int width = content[118] << 8 | content[119];
+	int width = content[0x76] << 8 | content[0x77];
 	if ((width & 1) != 0)
 		return false;
-	int lumps = content[120] << 8 | content[121];
-	int lumpLines = content[122] << 8 | content[123];
+	int lumps = content[0x78] << 8 | content[0x79];
+	int lumpLines = content[0x7a] << 8 | content[0x7b];
 	int height = lumps * lumpLines;
-	int bitplanes = content[125];
+	int bitplanes = content[0x7d];
 	if (bitplanes == 0 || bitplanes > 5 || !RECOIL_SetSize(self, width << 3, height, RECOILResolution_AMIGA1X1, 1))
 		return false;
-	int rleOffset = 110 + RECOIL_Get32BigEndian(content, 126);
-	if (rleOffset < 0 || rleOffset >= contentLength)
+	int rleOffset = RECOIL_Get32BigEndian(content, 0x7e);
+	if (rleOffset < 0 || rleOffset >= contentLength - 0x6e)
 		return false;
-	int pointsOffset = 110 + RECOIL_Get32BigEndian(content, 130);
-	if (pointsOffset < 0)
+	rleOffset += 0x6e;
+	int pointsOffset = RECOIL_Get32BigEndian(content, 0x82);
+	if (pointsOffset < 0 || pointsOffset >= contentLength - 0x6e)
 		return false;
+	pointsOffset += 0x6e;
 	uint8_t *unpacked = (uint8_t *) malloc(bitplanes * width * height * sizeof(uint8_t));
-	int picOffset = 135;
-	int pic = content[134];
-	int rleBits = content[rleOffset++] << 8 | 128;
+	int picOffset = 0x87;
+	int pic = content[0x86];
+	int rleBits = content[rleOffset++] << 8 | 0x80;
 	int pointsBits = 0;
 	for (int bitplane = 0; bitplane < bitplanes; bitplane++) {
 		for (int lump = 0; lump < lumps; lump++) {
 			for (int x = 0; x < width; x++) {
 				for (int y = 0; y < lumpLines; y++) {
 					rleBits <<= 1;
-					if ((rleBits & 255) == 0) {
+					if ((rleBits & 0xff) == 0) {
 						pointsBits <<= 1;
-						if ((pointsBits & 255) == 0) {
+						if ((pointsBits & 0xff) == 0) {
 							if (pointsOffset >= contentLength) {
 								free(unpacked);
 								return false;
@@ -17555,7 +18193,7 @@ static bool RECOIL_DecodeAbk(RECOIL *self, uint8_t const *content, int contentLe
 			}
 		}
 	}
-	RECOIL_SetOcsPalette(self, content, 46, 32);
+	RECOIL_SetOcsPalette(self, content, 0x2e, 32);
 	bool returnValue = RECOIL_DecodeAmigaPlanar(self, unpacked, 0, width << 3, height, RECOILResolution_AMIGA1X1, bitplanes, self->contentPalette);
 	free(unpacked);
 	return returnValue;
@@ -17581,54 +18219,54 @@ static RECOILResolution RECOIL_GetAmigaAspectRatio(int xRatio, int yRatio, RECOI
 static RECOILResolution RECOIL_GetCamgAspectRatio(int camg, RECOILResolution resolution)
 {
 	int log;
-	switch (camg & ~61439) {
+	switch (camg & ~0xefff) {
 	case 0:
-	case 69632:
-	case 135168:
-	case 462848:
-	case 790528:
-	case 856064:
-		camg &= 32812;
+	case 0x11000:
+	case 0x21000:
+	case 0x71000:
+	case 0xc1000:
+	case 0xd1000:
+		camg &= 0x802c;
 		log = 0;
 		break;
-	case 266240:
+	case 0x41000:
 		return RECOILResolution_AMIGA1X1;
-	case 331776:
-	case 528384:
-	case 724992:
-	case 921600:
-		camg &= 32812;
+	case 0x51000:
+	case 0x81000:
+	case 0xb1000:
+	case 0xe1000:
+		camg &= 0x802c;
 		log = -1;
 		break;
-	case 200704:
-	case 397312:
-		camg &= 32805;
+	case 0x31000:
+	case 0x61000:
+		camg &= 0x8025;
 		log = -1;
 		break;
-	case 593920:
-	case 659456:
-		camg &= 33285;
+	case 0x91000:
+	case 0xa1000:
+		camg &= 0x8205;
 		log = 0;
 		break;
 	default:
 		return resolution;
 	}
-	switch (camg & 33312) {
+	switch (camg & 0x8220) {
 	case 0:
 		break;
-	case 32768:
+	case 0x8000:
 		log++;
 		break;
-	case 32800:
+	case 0x8020:
 		log += 2;
 		break;
-	case 512:
+	case 0x200:
 		log--;
 		break;
 	default:
 		return resolution;
 	}
-	switch (camg & 13) {
+	switch (camg & 0xd) {
 	case 0:
 		break;
 	case 4:
@@ -17673,9 +18311,9 @@ static bool RECOIL_DecodeDeep(RECOIL *self, uint8_t const *content, int contentL
 	int tvdcOffset = -1;
 	for (int contentOffset = 12; contentOffset < contentLength - 7;) {
 		int chunkLength = RECOIL_Get32BigEndian(content, contentOffset + 4);
-		int chunkEndOffset = contentOffset + 8 + chunkLength;
-		if (chunkEndOffset > contentLength || chunkEndOffset < contentOffset + 8)
+		if (chunkLength < 0 || chunkLength > contentLength - contentOffset - 8)
 			break;
+		int chunkEndOffset = contentOffset + 8 + chunkLength;
 		if (RECOIL_IsStringAt(content, contentOffset, "DGBL")) {
 			if (chunkLength < 8 || content[contentOffset + 12] != 0) {
 				DeepStream_Destruct(&rle);
@@ -17768,7 +18406,7 @@ static bool RECOIL_DecodeRgbn(RECOIL *self, uint8_t const *content, int contentO
 					if (contentOffset > contentLength - 4)
 						return false;
 					rgb = RECOIL_GetR8G8B8Color(content, contentOffset);
-					count = content[contentOffset + 3] & 127;
+					count = content[contentOffset + 3] & 0x7f;
 					contentOffset += 4;
 				}
 				else {
@@ -17776,7 +18414,7 @@ static bool RECOIL_DecodeRgbn(RECOIL *self, uint8_t const *content, int contentO
 						return false;
 					rgb = content[contentOffset];
 					count = content[contentOffset + 1];
-					rgb = (((rgb & 240) << 4 | (rgb & 15)) << 8 | count >> 4) * 17;
+					rgb = (((rgb & 0xf0) << 4 | (rgb & 0xf)) << 8 | count >> 4) * 0x11;
 					count &= 7;
 					contentOffset += 2;
 				}
@@ -17813,6 +18451,28 @@ static bool RECOIL_DecodeRast(RECOIL *self, uint8_t const *content, int contentO
 	return true;
 }
 
+static int RECOIL_DecodeHamPixel(const RECOIL *self, int rgb, int c, int holdBits)
+{
+	switch (c >> holdBits) {
+	case 0:
+		return self->contentPalette[c];
+	case 1:
+		c = c << (8 - holdBits) & 0xff;
+		c |= c >> holdBits;
+		return (rgb & 0xffff00) | c;
+	case 2:
+		c = c << (8 - holdBits) & 0xff;
+		c |= c >> holdBits;
+		return (rgb & 0xffff) | c << 16;
+	case 3:
+		c = c << (8 - holdBits) & 0xff;
+		c |= c >> holdBits;
+		return (rgb & 0xff00ff) | c << 8;
+	default:
+		abort();
+	}
+}
+
 static void RECOIL_DecodeHam(RECOIL *self, uint8_t const *unpacked, int width, int height, int bitplanes, MultiPalette *multiPalette)
 {
 	int bytesPerLine = ((width + 15) >> 4 << 1) * bitplanes;
@@ -17823,28 +18483,7 @@ static void RECOIL_DecodeHam(RECOIL *self, uint8_t const *unpacked, int width, i
 		int rgb = self->contentPalette[0];
 		for (int x = 0; x < width; x++) {
 			int c = RECOIL_GetBitplaneWordsPixel(unpacked, y * bytesPerLine, x, bitplanes);
-			switch (c >> holdBits) {
-			case 0:
-				rgb = self->contentPalette[c];
-				break;
-			case 1:
-				c = c << (8 - holdBits) & 255;
-				c |= c >> holdBits;
-				rgb = (rgb & 16776960) | c;
-				break;
-			case 2:
-				c = c << (8 - holdBits) & 255;
-				c |= c >> holdBits;
-				rgb = (rgb & 65535) | c << 16;
-				break;
-			case 3:
-				c = c << (8 - holdBits) & 255;
-				c |= c >> holdBits;
-				rgb = (rgb & 16711935) | c << 8;
-				break;
-			default:
-				abort();
-			}
+			rgb = RECOIL_DecodeHamPixel(self, rgb, c, holdBits);
 			RECOIL_SetScaledPixel(self, x, y, rgb);
 		}
 	}
@@ -17865,13 +18504,13 @@ static int RECOIL_GetHameByte(const RECOIL *self, uint8_t const *content, int co
 static bool RECOIL_IsHame(const RECOIL *self, uint8_t const *content, int contentOffset)
 {
 	for (int i = 0; i < 7; i++) {
-		static const uint8_t MAGIC[7] = { 162, 245, 132, 220, 109, 176, 127 };
+		static const uint8_t MAGIC[7] = { 0xa2, 0xf5, 0x84, 0xdc, 0x6d, 0xb0, 0x7f };
 		if (RECOIL_GetHameByte(self, content, contentOffset, i) != MAGIC[i])
 			return false;
 	}
 	switch (RECOIL_GetHameByte(self, content, contentOffset, 7)) {
-	case 20:
-	case 24:
+	case 0x14:
+	case 0x18:
 		return true;
 	default:
 		return false;
@@ -17892,8 +18531,8 @@ static void RECOIL_DecodeHame(RECOIL *self, uint8_t const *content, int width)
 				int offset = 8 + c * 3;
 				palette[paletteOffset + c] = RECOIL_GetHameByte(self, content, lineOffset, offset) << 16 | RECOIL_GetHameByte(self, content, lineOffset, offset + 1) << 8 | RECOIL_GetHameByte(self, content, lineOffset, offset + 2);
 			}
-			paletteLength[paletteOffset >> 8] = (paletteLength[paletteOffset >> 8] + 64) & 255;
-			hame = RECOIL_GetHameByte(self, content, lineOffset, 7) == 24;
+			paletteLength[paletteOffset >> 8] = (paletteLength[paletteOffset >> 8] + 64) & 0xff;
+			hame = RECOIL_GetHameByte(self, content, lineOffset, 7) == 0x18;
 			memset(self->pixels + y * self->width, 0, self->width * sizeof(int));
 		}
 		else {
@@ -17910,13 +18549,13 @@ static void RECOIL_DecodeHame(RECOIL *self, uint8_t const *content, int width)
 							paletteBank = (c - 60) << 6;
 						break;
 					case 1:
-						rgb = (c & 63) << 2 | (rgb & 16776960);
+						rgb = (c & 0x3f) << 2 | (rgb & 0xffff00);
 						break;
 					case 2:
-						rgb = (c & 63) << 18 | (rgb & 65535);
+						rgb = (c & 0x3f) << 18 | (rgb & 0xffff);
 						break;
 					default:
-						rgb = (c & 63) << 10 | (rgb & 16711935);
+						rgb = (c & 0x3f) << 10 | (rgb & 0xff00ff);
 						break;
 					}
 				}
@@ -17932,14 +18571,14 @@ static int RECOIL_GetDctvValue(const RECOIL *self, uint8_t const *content, int c
 {
 	int c = RECOIL_GetBitplaneWordsPixel(content, contentOffset, x, bitplanes);
 	int rgb = self->contentPalette[c];
-	return (rgb << 2 & 64) | (rgb >> 19 & 16) | (rgb >> 5 & 4) | (rgb >> 15 & 1);
+	return (rgb << 2 & 0x40) | (rgb >> 19 & 0x10) | (rgb >> 5 & 4) | (rgb >> 15 & 1);
 }
 
 static bool RECOIL_IsDctv(const RECOIL *self, uint8_t const *content, int contentOffset, int bitplanes)
 {
 	if (RECOIL_GetDctvValue(self, content, contentOffset, 0, bitplanes) >> 6 != 0)
 		return false;
-	int r = 125;
+	int r = 0x7d;
 	for (int x = 1; x < 256; x++) {
 		if (RECOIL_GetDctvValue(self, content, contentOffset, x, bitplanes) >> 6 == (r & 1))
 			return false;
@@ -18021,12 +18660,12 @@ static bool RECOIL_DecodeIffUnpacked(RECOIL *self, uint8_t const *unpacked, int 
 		if (colors == 0) {
 			colors = 1 << bitplanes;
 			for (int c = 0; c < colors; c++)
-				self->contentPalette[c] = c * 255 / colors * 65793;
+				self->contentPalette[c] = c * 255 / colors * 0x10101;
 		}
-		if ((camg & 2048) != 0 || (bitplanes == 6 && colors == 16)) {
+		if ((camg & 0x800) != 0 || (bitplanes == 6 && colors == 16)) {
 			RECOIL_DecodeHam(self, unpacked, width, height, bitplanes, multiPalette);
 		}
-		else if (width >= 400 && (resolution == RECOILResolution_AMIGA1X2 || resolution == RECOILResolution_AMIGA1X1) && bitplanes == 4 && multiPalette == NULL && RECOIL_IsHame(self, unpacked, 0)) {
+		else if (width >= 400 && (width & 1) == 0 && (resolution == RECOILResolution_AMIGA1X2 || resolution == RECOILResolution_AMIGA1X1) && bitplanes == 4 && multiPalette == NULL && RECOIL_IsHame(self, unpacked, 0)) {
 			if (resolution == RECOILResolution_AMIGA1X2)
 				RECOIL_SetSize(self, width >> 1, height, RECOILResolution_AMIGA_HAME1X1, 1);
 			else
@@ -18036,7 +18675,7 @@ static bool RECOIL_DecodeIffUnpacked(RECOIL *self, uint8_t const *unpacked, int 
 		else if (width >= 256 && width <= 2048 && height >= 3 && (resolution == RECOILResolution_AMIGA1X2 || resolution == RECOILResolution_AMIGA1X1) && multiPalette == NULL && RECOIL_DecodeDctv(self, unpacked, width, height, resolution, bitplanes)) {
 		}
 		else {
-			RECOIL_DecodeScaledBitplanes(self, unpacked, 0, width, height, bitplanes, bitplanes == 6 && ((camg & 128) != 0 || colors == 32), multiPalette);
+			RECOIL_DecodeScaledBitplanes(self, unpacked, 0, width, height, bitplanes, bitplanes == 6 && ((camg & 0x80) != 0 || colors == 32), multiPalette);
 		}
 	}
 	else {
@@ -18045,7 +18684,7 @@ static bool RECOIL_DecodeIffUnpacked(RECOIL *self, uint8_t const *unpacked, int 
 			for (int x = 0; x < width; x++) {
 				int offset = (y * bytesPerBitplane + (x >> 3 & ~1)) * bitplanes + (x >> 3 & 1);
 				int c = RECOIL_GetBitplanePixel(unpacked, offset, x, 24, 2);
-				RECOIL_SetScaledPixel(self, x, y, (c & 255) << 16 | (c & 65280) | c >> 16);
+				RECOIL_SetScaledPixel(self, x, y, (c & 0xff) << 16 | (c & 0xff00) | c >> 16);
 			}
 		}
 	}
@@ -18094,11 +18733,13 @@ static bool RECOIL_DecodeIff(RECOIL *self, uint8_t const *content, int contentLe
 	MultiPalette *multiPalette = NULL;
 	while (contentOffset < contentLength - 7) {
 		int chunkLength = RECOIL_Get32BigEndian(content, contentOffset + 4);
-		int chunkEndOffset = contentOffset + 8 + chunkLength;
-		if (chunkEndOffset > contentLength || chunkEndOffset < contentOffset + 8) {
+		int chunkEndOffset;
+		if (chunkLength < 0 || chunkLength > contentLength - contentOffset - 8) {
 			chunkEndOffset = contentLength;
 			chunkLength = contentLength - contentOffset - 8;
 		}
+		else
+			chunkEndOffset = contentOffset + 8 + chunkLength;
 		if (RECOIL_IsStringAt(content, contentOffset, "BMHD") && chunkLength >= 16) {
 			width = content[contentOffset + 8] << 8 | content[contentOffset + 9];
 			height = content[contentOffset + 10] << 8 | content[contentOffset + 11];
@@ -18136,7 +18777,7 @@ static bool RECOIL_DecodeIff(RECOIL *self, uint8_t const *content, int contentLe
 				PchgPalette_Destruct(&pchg);
 				return false;
 			}
-			ocsPalette = content[contentOffset + 19] != 128;
+			ocsPalette = content[contentOffset + 19] != 0x80;
 			resolution = RECOIL_GetAmigaAspectRatio(content[contentOffset + 22], content[contentOffset + 23], resolution);
 		}
 		else if (RECOIL_IsStringAt(content, contentOffset, "CMAP")) {
@@ -18149,7 +18790,7 @@ static bool RECOIL_DecodeIff(RECOIL *self, uint8_t const *content, int contentLe
 				ocsPalette = false;
 			for (int c = 0; c < colors; c++) {
 				self->contentPalette[c] = RECOIL_GetR8G8B8Color(content, contentOffset + 8 + c * 3);
-				if ((self->contentPalette[c] & 986895) != 0)
+				if ((self->contentPalette[c] & 0xf0f0f) != 0)
 					ocsPalette = false;
 			}
 			if (ocsPalette) {
@@ -18177,7 +18818,7 @@ static bool RECOIL_DecodeIff(RECOIL *self, uint8_t const *content, int contentLe
 				ctbl.colors = 16;
 				multiPalette = &ctbl.base;
 			}
-			else if (chunkLength == 2 + (height >> 1 << 5)) {
+			else if (chunkLength == 2 + ((height + 1) >> 1 << 5)) {
 				sham.base.base.base.content = content;
 				sham.base.base.base.contentOffset = contentOffset + 10;
 				multiPalette = &sham.base;
@@ -18331,7 +18972,7 @@ static bool RECOIL_DecodeIff(RECOIL *self, uint8_t const *content, int contentLe
 
 static int RECOIL_ParseAtari8ExecutableHeader(uint8_t const *content, int contentOffset)
 {
-	if (content[contentOffset] != 255 || content[contentOffset + 1] != 255)
+	if (content[contentOffset] != 0xff || content[contentOffset + 1] != 0xff)
 		return -1;
 	int startAddress = content[contentOffset + 2] | content[contentOffset + 3] << 8;
 	int endAddress = content[contentOffset + 4] | content[contentOffset + 5] << 8;
@@ -18360,7 +19001,7 @@ static bool RECOIL_SetAtari8RawSize(RECOIL *self, uint8_t const *content, int co
 
 static void RECOIL_SetGtiaColor(RECOIL *self, int reg, int value)
 {
-	value &= 254;
+	value &= 0xfe;
 	switch (reg) {
 	case 0:
 	case 1:
@@ -18390,68 +19031,68 @@ static void RECOIL_SetPM123PF0123Bak(RECOIL *self, uint8_t const *content, int c
 
 static void RECOIL_SetGtiaColors(RECOIL *self, uint8_t const *content, int contentOffset)
 {
-	self->gtiaColors[0] = (uint8_t) (content[contentOffset] & 254);
+	self->gtiaColors[0] = (uint8_t) (content[contentOffset] & 0xfe);
 	RECOIL_SetPM123PF0123Bak(self, content, contentOffset + 1);
 }
 
 static void RECOIL_SetPF21(RECOIL *self, uint8_t const *content, int contentOffset)
 {
-	self->gtiaColors[6] = (uint8_t) (content[contentOffset] & 254);
-	self->gtiaColors[5] = (uint8_t) (content[contentOffset + 1] & 254);
+	self->gtiaColors[6] = (uint8_t) (content[contentOffset] & 0xfe);
+	self->gtiaColors[5] = (uint8_t) (content[contentOffset + 1] & 0xfe);
 }
 
 static void RECOIL_SetXeOsDefaultColors(RECOIL *self)
 {
-	self->gtiaColors[8] = 0;
-	self->gtiaColors[4] = 40;
-	self->gtiaColors[5] = 202;
-	self->gtiaColors[6] = 148;
-	self->gtiaColors[7] = 70;
+	self->gtiaColors[8] = 0x0;
+	self->gtiaColors[4] = 0x28;
+	self->gtiaColors[5] = 0xca;
+	self->gtiaColors[6] = 0x94;
+	self->gtiaColors[7] = 0x46;
 }
 
 static void RECOIL_SetGr15DefaultColors(RECOIL *self)
 {
-	self->gtiaColors[8] = 0;
-	self->gtiaColors[4] = 4;
-	self->gtiaColors[5] = 8;
-	self->gtiaColors[6] = 12;
+	self->gtiaColors[8] = 0x0;
+	self->gtiaColors[4] = 0x4;
+	self->gtiaColors[5] = 0x8;
+	self->gtiaColors[6] = 0xc;
 }
 
 static void RECOIL_SetBakPF012(RECOIL *self, uint8_t const *content, int contentOffset, int contentStride)
 {
 	for (int i = 0; i < 4; i++)
-		self->gtiaColors[i == 0 ? 8 : 3 + i] = (uint8_t) (content[contentOffset + i * contentStride] & 254);
+		self->gtiaColors[i == 0 ? 8 : 3 + i] = (uint8_t) (content[contentOffset + i * contentStride] & 0xfe);
 }
 
 static void RECOIL_SetBakPF0123(RECOIL *self, uint8_t const *content, int contentOffset)
 {
 	for (int i = 0; i < 5; i++)
-		self->gtiaColors[i == 0 ? 8 : 3 + i] = (uint8_t) (content[contentOffset + i] & 254);
+		self->gtiaColors[i == 0 ? 8 : 3 + i] = (uint8_t) (content[contentOffset + i] & 0xfe);
 }
 
 static void RECOIL_SetPF012Bak(RECOIL *self, uint8_t const *content, int contentOffset)
 {
 	for (int i = 0; i < 4; i++)
-		self->gtiaColors[i == 3 ? 8 : 4 + i] = (uint8_t) (content[contentOffset + i] & 254);
+		self->gtiaColors[i == 3 ? 8 : 4 + i] = (uint8_t) (content[contentOffset + i] & 0xfe);
 }
 
 static void RECOIL_SetPF0123Bak(RECOIL *self, uint8_t const *content, int contentOffset)
 {
 	for (int i = 0; i < 5; i++)
-		self->gtiaColors[4 + i] = (uint8_t) (content[contentOffset + i] & 254);
+		self->gtiaColors[4 + i] = (uint8_t) (content[contentOffset + i] & 0xfe);
 }
 
 static void RECOIL_SetPF0123Even(RECOIL *self, uint8_t const *content, int contentOffset)
 {
 	for (int i = 0; i < 4; i++)
-		self->gtiaColors[4 + i] = (uint8_t) (content[contentOffset + i * 2] & 254);
+		self->gtiaColors[4 + i] = (uint8_t) (content[contentOffset + i * 2] & 0xfe);
 }
 
 static void RECOIL_DecodeAtari8Gr8(const RECOIL *self, uint8_t const *content, int contentOffset, uint8_t *frame, int frameOffset, int height)
 {
 	uint8_t colors[2];
 	colors[0] = self->gtiaColors[6];
-	colors[1] = (uint8_t) ((self->gtiaColors[6] & 240) | (self->gtiaColors[5] & 14));
+	colors[1] = (uint8_t) ((self->gtiaColors[6] & 0xf0) | (self->gtiaColors[5] & 0xe));
 	frameOffset -= self->leftSkip;
 	for (int y = 0; y < height; y++) {
 		int x;
@@ -18505,7 +19146,7 @@ static void RECOIL_DecodeAtari8Gr9(const RECOIL *self, uint8_t const *content, i
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) {
 			int i = x + self->leftSkip;
-			int c = i < 0 || i >= width ? 0 : content[contentOffset + (i >> 3)] >> (~i & 4) & 15;
+			int c = i < 0 || i >= width ? 0 : content[contentOffset + (i >> 3)] >> (~i & 4) & 0xf;
 			frame[frameOffset + x] = (uint8_t) (self->gtiaColors[8] | c);
 		}
 		contentOffset += contentStride;
@@ -18519,12 +19160,12 @@ static void RECOIL_DecodeAtari8Gr11(const RECOIL *self, uint8_t const *content, 
 	for (int y = 0; y < height; y++) {
 		int x;
 		for (x = self->leftSkip; x < self->width; x++) {
-			int c = content[contentOffset + (x >> 3)] << (x & 4) & 240;
-			c = c == 0 ? self->gtiaColors[8] & 240 : self->gtiaColors[8] | c;
+			int c = content[contentOffset + (x >> 3)] << (x & 4) & 0xf0;
+			c = c == 0 ? self->gtiaColors[8] & 0xf0 : self->gtiaColors[8] | c;
 			frame[frameOffset + x] = (uint8_t) c;
 		}
 		for (; x < self->width + self->leftSkip; x++)
-			frame[frameOffset + x] = (uint8_t) (self->gtiaColors[8] & 240);
+			frame[frameOffset + x] = (uint8_t) (self->gtiaColors[8] & 0xf0);
 		contentOffset += self->width >> 3;
 		frameOffset += frameStride;
 	}
@@ -18538,7 +19179,7 @@ static void RECOIL_DecodeAtari8Gr10(const RECOIL *self, uint8_t const *content, 
 		for (x = self->leftSkip - 2; x < 0; x++)
 			frame[frameOffset + x] = self->gtiaColors[0];
 		for (; x < self->width + self->leftSkip - 2; x++) {
-			int c = content[contentOffset + (x >> 3)] >> (~x & 4) & 15;
+			int c = content[contentOffset + (x >> 3)] >> (~x & 4) & 0xf;
 			frame[frameOffset + x] = self->gtiaColors[c];
 		}
 		contentOffset += self->width >> 3;
@@ -18551,11 +19192,11 @@ static void RECOIL_DecodeAtari8Gr11PalBlend(const RECOIL *self, uint8_t const *c
 	for (; y < self->height; y += 2) {
 		int frameOffset = y * self->width - self->leftSkip;
 		for (int x = self->leftSkip; x < self->width; x++) {
-			int c = content[contentOffset + (x >> 3)] << (x & 4) & 240;
-			int i = ((y == 0 ? 0 : frame[frameOffset - self->width + x] & 15) + (y == self->height - 1 ? 0 : frame[frameOffset + self->width + x] & 15)) >> 1;
+			int c = content[contentOffset + (x >> 3)] << (x & 4) & 0xf0;
+			int i = ((y == 0 ? 0 : frame[frameOffset - self->width + x] & 0xf) + (y == self->height - 1 ? 0 : frame[frameOffset + self->width + x] & 0xf)) >> 1;
 			frame[frameOffset + x] = (uint8_t) (c | i);
 			if (y < self->height - 1)
-				frame[frameOffset + self->width + x] = (uint8_t) (c | (frame[frameOffset + self->width + x] & 15));
+				frame[frameOffset + self->width + x] = (uint8_t) (c | (frame[frameOffset + self->width + x] & 0xf));
 		}
 		memset(frame + (frameOffset + self->width), 0, self->leftSkip * sizeof(uint8_t));
 		contentOffset += contentStride;
@@ -18564,12 +19205,12 @@ static void RECOIL_DecodeAtari8Gr11PalBlend(const RECOIL *self, uint8_t const *c
 
 static int RECOIL_ToAtari8Char(int ascii)
 {
-	switch (ascii & 96) {
-	case 0:
-		return ascii + 64;
-	case 32:
-	case 64:
-		return ascii - 32;
+	switch (ascii & 0x60) {
+	case 0x0:
+		return ascii + 0x40;
+	case 0x20:
+	case 0x40:
+		return ascii - 0x20;
 	default:
 		return ascii;
 	}
@@ -18579,7 +19220,7 @@ static void RECOIL_DecodeAtari8Gr0Line(const RECOIL *self, uint8_t const *charac
 {
 	uint8_t colors[2];
 	colors[0] = self->gtiaColors[6];
-	colors[1] = (uint8_t) ((self->gtiaColors[6] & 240) | (self->gtiaColors[5] & 14));
+	colors[1] = (uint8_t) ((self->gtiaColors[6] & 0xf0) | (self->gtiaColors[5] & 0xe));
 	for (int y = 0; y < lines; y++) {
 		for (int x = 0; x < self->width; x++) {
 			int ch = charactersOffset + (x >> 3);
@@ -18587,11 +19228,11 @@ static void RECOIL_DecodeAtari8Gr0Line(const RECOIL *self, uint8_t const *charac
 				ch = characters[ch];
 			int b = RECOIL_GetAtari8Gr0Pixel(font, fontOffset, ch, x, y);
 			if (lines == 10) {
-				switch (((ch & 96) + y) >> 1) {
-				case 4:
-				case 20:
-				case 36:
-				case 48:
+				switch (((ch & 0x60) + y) >> 1) {
+				case 0x4:
+				case 0x14:
+				case 0x24:
+				case 0x30:
 					b = ch >> 7;
 					break;
 				default:
@@ -18606,8 +19247,8 @@ static void RECOIL_DecodeAtari8Gr0Line(const RECOIL *self, uint8_t const *charac
 
 static void RECOIL_DecodeAtari8Gr0(RECOIL *self, uint8_t const *characters, int charactersOffset, int charactersStride, uint8_t const *font, int fontOffset, uint8_t *frame)
 {
-	self->gtiaColors[6] = 0;
-	self->gtiaColors[5] = 14;
+	self->gtiaColors[6] = 0x0;
+	self->gtiaColors[5] = 0xe;
 	for (int y = 0; y < self->height; y += 8)
 		RECOIL_DecodeAtari8Gr0Line(self, characters, charactersOffset + (y >> 3) * charactersStride, font, fontOffset, frame, y * self->width, 8);
 }
@@ -18617,7 +19258,7 @@ static void RECOIL_DecodeAtari8Gr1Line(const RECOIL *self, uint8_t const *conten
 	for (int y = 0; y < 8 << doubleLine; y++) {
 		for (int x = 0; x < self->width; x++) {
 			int ch = content[charactersOffset + (x >> 4)];
-			int b = font[fontOffset + ((ch & 63) << 3) + (y >> doubleLine)] >> (~(x >> 1) & 7) & 1;
+			int b = font[fontOffset + ((ch & 0x3f) << 3) + (y >> doubleLine)] >> (~(x >> 1) & 7) & 1;
 			frame[frameOffset + x] = self->gtiaColors[b == 0 ? 8 : 4 + (ch >> 6)];
 		}
 		frameOffset += self->width;
@@ -18631,9 +19272,9 @@ static void RECOIL_DecodeAtari8Gr12Line(const RECOIL *self, uint8_t const *chara
 			int ch = x >> 3;
 			if (characters != NULL)
 				ch = characters[charactersOffset + ch];
-			int c = font[fontOffset + ((ch & 127) << 3) + (y >> doubleLine)] >> (~x & 6) & 3;
-			int gr12Registers = ch >= 128 ? 30024 : 25928;
-			frame[frameOffset + x] = self->gtiaColors[gr12Registers >> (c << 2) & 15];
+			int c = font[fontOffset + ((ch & 0x7f) << 3) + (y >> doubleLine)] >> (~x & 6) & 3;
+			int gr12Registers = ch >= 0x80 ? 0x7548 : 0x6548;
+			frame[frameOffset + x] = self->gtiaColors[gr12Registers >> (c << 2) & 0xf];
 		}
 		frameOffset += self->width;
 	}
@@ -18641,7 +19282,7 @@ static void RECOIL_DecodeAtari8Gr12Line(const RECOIL *self, uint8_t const *chara
 
 static void RECOIL_DecodeAtari8Player(const RECOIL *self, uint8_t const *content, int contentOffset, int color, uint8_t *frame, int frameOffset, int height, bool multi)
 {
-	color &= 254;
+	color &= 0xfe;
 	for (int y = 0; y < height; y++) {
 		int b = content[contentOffset + y];
 		for (int x = 0; x < 8; x++) {
@@ -18668,7 +19309,7 @@ static bool RECOIL_ApplyAtari8PaletteBlend(RECOIL *self, uint8_t const *frame1, 
 	for (int i = 0; i < pixelsLength; i++) {
 		int rgb1 = self->atari8Palette[frame1[i]];
 		int rgb2 = self->atari8Palette[frame2[i]];
-		self->pixels[i] = (rgb1 & rgb2) + ((rgb1 ^ rgb2) >> 1 & 8355711);
+		self->pixels[i] = (rgb1 & rgb2) + ((rgb1 ^ rgb2) >> 1 & 0x7f7f7f);
 	}
 	return true;
 }
@@ -18681,7 +19322,7 @@ static bool RECOIL_ApplyAtari8PaletteBlend3(RECOIL *self, uint8_t const *frame1,
 		int rgb1 = self->atari8Palette[frame1[i]];
 		int rgb2 = self->atari8Palette[frame2[i]];
 		int rgb3 = self->atari8Palette[frame3[i]];
-		self->pixels[i] = ((rgb1 >> 16) + (rgb2 >> 16) + (rgb3 >> 16)) / 3 << 16 | ((rgb1 >> 8 & 255) + (rgb2 >> 8 & 255) + (rgb3 >> 8 & 255)) / 3 << 8 | ((rgb1 & 255) + (rgb2 & 255) + (rgb3 & 255)) / 3;
+		self->pixels[i] = ((rgb1 >> 16) + (rgb2 >> 16) + (rgb3 >> 16)) / 3 << 16 | ((rgb1 >> 8 & 0xff) + (rgb2 >> 8 & 0xff) + (rgb3 >> 8 & 0xff)) / 3 << 8 | ((rgb1 & 0xff) + (rgb2 & 0xff) + (rgb3 & 0xff)) / 3;
 	}
 	return true;
 }
@@ -18692,12 +19333,12 @@ static bool RECOIL_DecodeGr8(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	int contentOffset = RECOIL_GetAtari8ExecutableOffset(content, contentLength);
 	if (contentLength == 7682) {
-		self->gtiaColors[6] = (uint8_t) (content[7680] & 14);
-		self->gtiaColors[5] = (uint8_t) (content[7681] & 14);
+		self->gtiaColors[6] = (uint8_t) (content[7680] & 0xe);
+		self->gtiaColors[5] = (uint8_t) (content[7681] & 0xe);
 	}
 	else {
-		self->gtiaColors[6] = 0;
-		self->gtiaColors[5] = 14;
+		self->gtiaColors[6] = 0x0;
+		self->gtiaColors[5] = 0xe;
 	}
 	uint8_t frame[76800];
 	RECOIL_DecodeAtari8Gr8(self, content, contentOffset, frame, 0, self->height);
@@ -18712,8 +19353,8 @@ static bool RECOIL_DecodeDrg(RECOIL *self, uint8_t const *content, int contentLe
 static bool RECOIL_DecodeGr8Raw(RECOIL *self, uint8_t const *content, int contentLength, int width, int height)
 {
 	RECOIL_SetSize(self, width, height, RECOILResolution_XE1X1, 1);
-	self->contentPalette[0] = self->atari8Palette[0];
-	self->contentPalette[1] = self->atari8Palette[14];
+	self->contentPalette[0] = self->atari8Palette[0x0];
+	self->contentPalette[1] = self->atari8Palette[0xe];
 	return RECOIL_DecodeMono(self, content, 0, contentLength, false);
 }
 
@@ -18722,8 +19363,8 @@ static bool RECOIL_DecodePsf(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength < 572 || contentLength > 640)
 		return false;
 	RECOIL_SetSize(self, 88, 52, RECOILResolution_XE1X1, 1);
-	self->contentPalette[0] = self->atari8Palette[14];
-	self->contentPalette[1] = self->atari8Palette[0];
+	self->contentPalette[0] = self->atari8Palette[0xe];
+	self->contentPalette[1] = self->atari8Palette[0x0];
 	RECOIL_DecodeBitplanes(self, content, 0, 11, 1, 0, 88, 52);
 	return true;
 }
@@ -18737,8 +19378,8 @@ static bool RECOIL_DecodeMonoArt(RECOIL *self, uint8_t const *content, int conte
 	if (columns > 30 || height > 64 || contentLength != 3 + columns * height)
 		return false;
 	RECOIL_SetSize(self, columns << 3, height, RECOILResolution_XE1X1, 1);
-	self->contentPalette[0] = self->atari8Palette[14];
-	self->contentPalette[1] = self->atari8Palette[0];
+	self->contentPalette[0] = self->atari8Palette[0xe];
+	self->contentPalette[1] = self->atari8Palette[0x0];
 	RECOIL_DecodeBitplanes(self, content, 2, columns, 1, 0, columns << 3, height);
 	return true;
 }
@@ -18753,8 +19394,8 @@ static bool RECOIL_DecodeGhg(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, width, height, RECOILResolution_XE1X1, 1);
 	uint8_t frame[64000];
-	self->gtiaColors[6] = 12;
-	self->gtiaColors[5] = 2;
+	self->gtiaColors[6] = 0xc;
+	self->gtiaColors[5] = 0x2;
 	RECOIL_DecodeAtari8Gr8(self, content, 3, frame, 0, height);
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
@@ -18770,8 +19411,8 @@ static bool RECOIL_DecodeCpr(RECOIL *self, uint8_t const *content, int contentLe
 	rle.base.base.base.contentLength = contentLength;
 	if (!XeKoalaStream_UnpackRaw(&rle, content[0], 7680))
 		return false;
-	self->gtiaColors[6] = 12;
-	self->gtiaColors[5] = 0;
+	self->gtiaColors[6] = 0xc;
+	self->gtiaColors[5] = 0x0;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE1X1, 1);
 	uint8_t frame[61440];
 	RECOIL_DecodeAtari8Gr8(self, rle.unpacked, 0, frame, 0, 192);
@@ -18825,7 +19466,8 @@ static bool RECOIL_DecodeGr7(RECOIL *self, uint8_t const *content, int contentOf
 	if (contentSize > 4804 || contentSize % 40 != 4)
 		return false;
 	int height = contentSize / 40;
-	RECOIL_SetSize(self, 320, height * 2, RECOILResolution_XE2X2, 1);
+	if (!RECOIL_SetSize(self, 320, height << 1, RECOILResolution_XE2X2, 1))
+		return false;
 	uint8_t frame[76800];
 	RECOIL_SetBakPF012(self, content, contentOffset + contentSize - 4, 1);
 	RECOIL_DecodeAtari8Gr7(self, content, contentOffset, frame, 0, height);
@@ -18863,7 +19505,7 @@ static bool RECOIL_DecodeGr9(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (!RECOIL_SetAtari8RawSize(self, content, contentLength, RECOILResolution_XE4X1))
 		return false;
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	int contentOffset = RECOIL_GetAtari8ExecutableOffset(content, contentLength);
 	uint8_t frame[76800];
 	RECOIL_DecodeAtari8Gr9(self, content, contentOffset, 40, frame, 0, 320, 320, self->height);
@@ -18874,7 +19516,7 @@ static bool RECOIL_DecodeRap(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength != 7681)
 		return false;
-	self->gtiaColors[8] = (uint8_t) (content[7680] & 254);
+	self->gtiaColors[8] = (uint8_t) (content[7680] & 0xfe);
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X1, 1);
 	uint8_t frame[61440];
 	RECOIL_DecodeAtari8Gr9(self, content, 0, 40, frame, 0, 320, 320, 192);
@@ -18887,7 +19529,7 @@ static bool RECOIL_DecodeTxe(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X2, 1);
 	uint8_t frame[61440];
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	RECOIL_DecodeAtari8Gr9(self, content, 0, 40, frame, 320, 640, 320, 96);
 	RECOIL_DecodeAtari8Gr9(self, content, 0, 40, frame, 0, 640, 320, 96);
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -18898,7 +19540,7 @@ static bool RECOIL_DecodeGr9x4(RECOIL *self, uint8_t const *content, int content
 	if (!RECOIL_SetSize(self, width, height, RECOILResolution_XE4X4, 1))
 		return false;
 	uint8_t *frame = (uint8_t *) malloc(width * height * sizeof(uint8_t));
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	for (int y = 0; y < 4; y++)
 		RECOIL_DecodeAtari8Gr9(self, content, contentOffset, width >> 3, frame, y * width, width << 2, width, height >> 2);
 	RECOIL_ApplyAtari8Palette(self, frame);
@@ -18927,7 +19569,7 @@ static bool RECOIL_Decode16x16x16(RECOIL *self, uint8_t const *content, int cont
 	for (int y = 0; y < 64; y++) {
 		for (int x = 0; x < 64; x++) {
 			int c = content[contentOffset + ((y & ~3) << 2) + (x >> 2)];
-			if (c > 15)
+			if (c > 0xf)
 				return false;
 			self->pixels[(y << 6) + x] = self->atari8Palette[colbak | c];
 		}
@@ -18937,12 +19579,12 @@ static bool RECOIL_Decode16x16x16(RECOIL *self, uint8_t const *content, int cont
 
 static bool RECOIL_DecodeTx0(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 257 && RECOIL_Decode16x16x16(self, content, 0, content[256] & 254);
+	return contentLength == 257 && RECOIL_Decode16x16x16(self, content, 0, content[256] & 0xfe);
 }
 
 static bool RECOIL_DecodeTxs(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 262 && content[0] == 255 && content[1] == 255 && content[2] == 0 && content[3] == 6 && content[4] == 255 && content[5] == 6 && RECOIL_Decode16x16x16(self, content, 6, 0);
+	return contentLength == 262 && content[0] == 0xff && content[1] == 0xff && content[2] == 0 && content[3] == 6 && content[4] == 0xff && content[5] == 6 && RECOIL_Decode16x16x16(self, content, 6, 0);
 }
 
 static bool RECOIL_DecodeA4r(RECOIL *self, uint8_t const *content, int contentLength)
@@ -18956,7 +19598,7 @@ static bool RECOIL_DecodeA4r(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 256, RECOILResolution_XE4X1, 1);
 	uint8_t frame[81920];
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	RECOIL_DecodeAtari8Gr9(self, s.unpacked, 512, 40, frame, 0, 320, 320, 256);
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
@@ -18965,7 +19607,7 @@ static bool RECOIL_DecodeG11(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (!RECOIL_SetAtari8RawSize(self, content, contentLength, RECOILResolution_XE4X1))
 		return false;
-	self->gtiaColors[8] = 6;
+	self->gtiaColors[8] = 0x6;
 	int contentOffset = RECOIL_GetAtari8ExecutableOffset(content, contentLength);
 	uint8_t frame[76800];
 	RECOIL_DecodeAtari8Gr11(self, content, contentOffset, frame, 0, 320, self->height);
@@ -18997,7 +19639,7 @@ static bool RECOIL_DecodeG09(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	}
 	RECOIL_SetSize(self, 640, 192, RECOILResolution_XE4X1, 1);
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	uint8_t frame[122880];
 	RECOIL_DecodeAtari8Gr9(self, content, 0, 40, frame, 0, 640, 320, 192);
 	RECOIL_DecodeAtari8Gr9(self, content, 7680, 40, frame, 320, 640, 320, 192);
@@ -19008,10 +19650,10 @@ static bool RECOIL_DecodeSkp(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength != 7680)
 		return false;
-	self->gtiaColors[8] = 38;
-	self->gtiaColors[4] = 40;
-	self->gtiaColors[5] = 0;
-	self->gtiaColors[6] = 12;
+	self->gtiaColors[8] = 0x26;
+	self->gtiaColors[4] = 0x28;
+	self->gtiaColors[5] = 0x0;
+	self->gtiaColors[6] = 0xc;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
 	uint8_t frame[61440];
 	RECOIL_DecodeAtari8Gr15(self, content, 0, 40, frame, 0, 320, 192);
@@ -19116,48 +19758,48 @@ static bool RECOIL_DecodeHpm(RECOIL *self, uint8_t const *content, int contentLe
 	if (!RleStream_Unpack(&rle.base, unpacked, 0, 1, 7680))
 		return false;
 	switch (Stream_ReadByte(&rle.base.base.base)) {
-	case 52:
-	case 53:
-		unpacked[7680] = 0;
-		unpacked[7681] = 52;
-		unpacked[7682] = (uint8_t) (contentLength == 3494 ? 56 : 200);
-		unpacked[7683] = (uint8_t) (contentLength == 3494 ? 60 : 124);
+	case 0x34:
+	case 0x35:
+		unpacked[7680] = 0x0;
+		unpacked[7681] = 0x34;
+		unpacked[7682] = (uint8_t) (contentLength == 3494 ? 0x38 : 0xc8);
+		unpacked[7683] = (uint8_t) (contentLength == 3494 ? 0x3c : 0x7c);
 		break;
-	case 81:
-		unpacked[7680] = 164;
-		unpacked[7681] = 81;
-		unpacked[7682] = 185;
-		unpacked[7683] = 124;
+	case 0x51:
+		unpacked[7680] = 0xa4;
+		unpacked[7681] = 0x51;
+		unpacked[7682] = 0xb9;
+		unpacked[7683] = 0x7c;
 		break;
-	case 228:
-		unpacked[7680] = 0;
-		unpacked[7681] = 228;
-		unpacked[7682] = 200;
-		unpacked[7683] = 190;
+	case 0xe4:
+		unpacked[7680] = 0x0;
+		unpacked[7681] = 0xe4;
+		unpacked[7682] = 0xc8;
+		unpacked[7683] = 0xbe;
 		break;
-	case 4:
-		unpacked[7680] = 6;
-		unpacked[7681] = 4;
-		unpacked[7682] = 0;
-		unpacked[7683] = 10;
+	case 0x4:
+		unpacked[7680] = 0x6;
+		unpacked[7681] = 0x4;
+		unpacked[7682] = 0x0;
+		unpacked[7683] = 0xa;
 		break;
-	case 48:
-		unpacked[7680] = 14;
-		unpacked[7681] = 48;
-		unpacked[7682] = 199;
-		unpacked[7683] = 123;
+	case 0x30:
+		unpacked[7680] = 0xe;
+		unpacked[7681] = 0x30;
+		unpacked[7682] = 0xc7;
+		unpacked[7683] = 0x7b;
 		break;
-	case 116:
-		unpacked[7680] = 0;
-		unpacked[7681] = 116;
-		unpacked[7682] = 88;
-		unpacked[7683] = 126;
+	case 0x74:
+		unpacked[7680] = 0x0;
+		unpacked[7681] = 0x74;
+		unpacked[7682] = 0x58;
+		unpacked[7683] = 0x7e;
 		break;
 	default:
-		unpacked[7680] = 0;
-		unpacked[7681] = 4;
-		unpacked[7682] = 8;
-		unpacked[7683] = 12;
+		unpacked[7680] = 0x0;
+		unpacked[7681] = 0x4;
+		unpacked[7682] = 0x8;
+		unpacked[7683] = 0xc;
 		break;
 	}
 	return RECOIL_DecodeMic(self, NULL, unpacked, 7684);
@@ -19175,10 +19817,10 @@ static bool RECOIL_DecodeCpi(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
 	uint8_t frame[61440];
-	self->gtiaColors[8] = 0;
-	self->gtiaColors[4] = 12;
-	self->gtiaColors[5] = 8;
-	self->gtiaColors[6] = 4;
+	self->gtiaColors[8] = 0x0;
+	self->gtiaColors[4] = 0xc;
+	self->gtiaColors[5] = 0x8;
+	self->gtiaColors[6] = 0x4;
 	RECOIL_DecodeAtari8Gr15(self, unpacked, 0, 40, frame, 0, 320, 192);
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
@@ -19194,10 +19836,10 @@ static bool RECOIL_DecodeWnd(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, width << 1, height, RECOILResolution_XE2X1, 1);
 	uint8_t frame[61440];
-	self->gtiaColors[8] = 0;
-	self->gtiaColors[4] = 70;
-	self->gtiaColors[5] = 136;
-	self->gtiaColors[6] = 14;
+	self->gtiaColors[8] = 0x0;
+	self->gtiaColors[4] = 0x46;
+	self->gtiaColors[5] = 0x88;
+	self->gtiaColors[6] = 0xe;
 	RECOIL_DecodeAtari8Gr15(self, content, 2, contentStride, frame, 0, width << 1, height);
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
@@ -19219,17 +19861,17 @@ static bool RECOIL_DecodeAtari8Koala(RECOIL *self, uint8_t const *content, int c
 	RECOIL_SetPF0123Bak(self, content, contentOffset + 13);
 	uint8_t frame[61440];
 	switch (content[contentOffset + 20] << 16 | content[contentOffset + 8] << 8 | rows) {
-	case 536:
+	case 0x218:
 		RECOIL_SetSize(self, 320, 192, RECOILResolution_XE1X1, 1);
 		uint8_t const *font = FuResource_atari8_fnt;
 		for (int row = 0; row < 24; row++)
 			RECOIL_DecodeAtari8Gr0Line(self, rle.unpacked, row * 40, font, 0, frame, row * 2560, 8);
 		break;
-	case 3776:
+	case 0xec0:
 		RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
 		RECOIL_DecodeAtari8Gr15(self, rle.unpacked, 0, 40, frame, 0, 320, 192);
 		break;
-	case 69568:
+	case 0x10fc0:
 		RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X1, 1);
 		RECOIL_DecodeAtari8Gr9(self, rle.unpacked, 0, 40, frame, 0, 320, 320, 192);
 		break;
@@ -19241,7 +19883,7 @@ static bool RECOIL_DecodeAtari8Koala(RECOIL *self, uint8_t const *content, int c
 
 static bool RECOIL_DecodeAtari8Pix(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength >= 30 && content[0] == 27 && content[1] == 77 && 4 + (content[2] | content[3] << 8) == contentLength && RECOIL_DecodeAtari8Koala(self, content, 4, contentLength);
+	return contentLength >= 30 && content[0] == 0x1b && content[1] == 0x4d && 4 + (content[2] | content[3] << 8) == contentLength && RECOIL_DecodeAtari8Koala(self, content, 4, contentLength);
 }
 
 static void RECOIL_DecodeAt800Players(const RECOIL *self, uint8_t const *content, uint8_t *frame)
@@ -19385,7 +20027,7 @@ static bool RECOIL_DecodeLdm(RECOIL *self, uint8_t const *content, int contentLe
 	for (int i = 0; i < 21; i++)
 		if (content[i] != "Ludek Maker data file"[i] + 128)
 			return false;
-	int shapes = content[24] - content[23];
+	int shapes = content[0x18] - content[0x17];
 	if (shapes <= 0 || shapes > 100 || contentLength < 281 + shapes * 120)
 		return false;
 	int rows = (shapes + 7) >> 3;
@@ -19395,19 +20037,19 @@ static bool RECOIL_DecodeLdm(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_SetSize(self, 320, rows * 32 - 2, RECOILResolution_XE2X1, 1);
 	uint8_t frame[132480] = { 0 };
 	for (int shape = 0; shape < shapes; shape++) {
-		int contentOffset = 281 + shape * 120;
+		int contentOffset = 0x119 + shape * 120;
 		int frameOffset = (shape >> 3) * 32 * 320 + (shape & 7) * 40;
-		RECOIL_DecodeAtari8Player(self, content, contentOffset, content[21], frame, frameOffset, 30, true);
-		RECOIL_DecodeAtari8Player(self, content, contentOffset + 30, content[22], frame, frameOffset, 30, true);
-		RECOIL_DecodeAtari8Player(self, content, contentOffset + 60, content[21], frame, frameOffset + 16, 30, true);
-		RECOIL_DecodeAtari8Player(self, content, contentOffset + 90, content[22], frame, frameOffset + 16, 30, true);
+		RECOIL_DecodeAtari8Player(self, content, contentOffset, content[0x15], frame, frameOffset, 30, true);
+		RECOIL_DecodeAtari8Player(self, content, contentOffset + 30, content[0x16], frame, frameOffset, 30, true);
+		RECOIL_DecodeAtari8Player(self, content, contentOffset + 60, content[0x15], frame, frameOffset + 16, 30, true);
+		RECOIL_DecodeAtari8Player(self, content, contentOffset + 90, content[0x16], frame, frameOffset + 16, 30, true);
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
 
 static bool RECOIL_DecodePmd(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 12 || content[0] != 240 || content[1] != 237 || content[2] != 228)
+	if (contentLength < 12 || content[0] != 0xf0 || content[1] != 0xed || content[2] != 0xe4)
 		return false;
 	int sprites = content[7];
 	int shapes = content[8] * content[9];
@@ -19415,7 +20057,8 @@ static bool RECOIL_DecodePmd(RECOIL *self, uint8_t const *content, int contentLe
 	int height = content[10];
 	if (sprites == 0 || sprites > 4 || shapes == 0 || shapes > 160 || height == 0 || height > 48 || 11 + totalShapes * height != contentLength)
 		return false;
-	if (true)
+	bool multi = (sprites & 1) == 0;
+	if (multi)
 		totalShapes >>= 1;
 	int rows = (totalShapes + 15) >> 4;
 	if (rows == 1)
@@ -19428,8 +20071,8 @@ static bool RECOIL_DecodePmd(RECOIL *self, uint8_t const *content, int contentLe
 	}
 	uint8_t frame[179200] = { 0 };
 	for (int shape = 0; shape < totalShapes; shape++) {
-		int frameOffset = (shape >> 4) * (height + 2) * 320 + (shape & 15) * 20;
-		if (true) {
+		int frameOffset = (shape >> 4) * (height + 2) * 320 + (shape & 0xf) * 20;
+		if (multi) {
 			int spritePair = shape / shapes;
 			int contentOffset = 11 + (spritePair * shapes + shape) * height;
 			RECOIL_DecodeAtari8Player(self, content, contentOffset, content[3 + spritePair * 2], frame, frameOffset, height, true);
@@ -19443,7 +20086,7 @@ static bool RECOIL_DecodePmd(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeApl(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 1677 || content[0] != 154 || content[1] != 248 || content[2] != 57 || content[3] != 33)
+	if (contentLength != 1677 || content[0] != 0x9a || content[1] != 0xf8 || content[2] != 0x39 || content[3] != 0x21)
 		return false;
 	int frames = content[4];
 	int height = content[5];
@@ -19460,20 +20103,20 @@ static bool RECOIL_DecodeApl(RECOIL *self, uint8_t const *content, int contentLe
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
 
-static bool RECOIL_GetSprEdPixel(uint8_t const *content, int bitmapOffset, int bitmapStride, int x)
+static bool RECOIL_GetSprEdPixel(uint8_t const *content, int bitmapOffset, int missileOffset, int x)
 {
 	if (x < 0 || x >= 10)
 		return false;
 	int grafp = content[bitmapOffset] << 2;
-	if ((content[10] & 1) != 0)
-		grafp |= content[bitmapOffset + 4 * bitmapStride] & 3;
+	if ((content[0xa] & 1) != 0)
+		grafp |= content[bitmapOffset + missileOffset] & 3;
 	return (grafp >> (9 - x) & 1) != 0;
 }
 
-static int RECOIL_GetSprEdPair(uint8_t const *content, int bitmapOffset, int bitmapStride, int colorOffset, int colorStride, int x, int gap01)
+static int RECOIL_GetSprEdPair(uint8_t const *content, int bitmapOffset, int bitmapStride, int missileOffset, int colorOffset, int colorStride, int x, int gap01)
 {
-	bool p1 = RECOIL_GetSprEdPixel(content, bitmapOffset + bitmapStride, bitmapStride, x - gap01);
-	if (RECOIL_GetSprEdPixel(content, bitmapOffset, bitmapStride, x)) {
+	bool p1 = RECOIL_GetSprEdPixel(content, bitmapOffset + bitmapStride, missileOffset, x - gap01);
+	if (RECOIL_GetSprEdPixel(content, bitmapOffset, missileOffset, x)) {
 		int c = content[colorOffset];
 		if (p1)
 			c |= content[colorOffset + colorStride];
@@ -19489,25 +20132,25 @@ static bool RECOIL_DecodeSprEd(RECOIL *self, uint8_t const *content, int content
 	if (contentLength < 23 || !RECOIL_IsStringAt(content, 0, "Spr!"))
 		return false;
 	int doubleLine = content[9];
-	int mergeMode = content[10];
+	int mergeMode = content[0xa];
 	int gap01;
-	int gap23 = content[12];
-	int gap02 = content[13];
-	bool dli = (content[14] & 1) != 0;
-	int frames = content[16];
+	int gap23 = content[0xc];
+	int gap02 = content[0xd];
+	bool dli = (content[0xe] & 1) != 0;
+	int frames = content[0x10];
 	int height;
 	if (frames == 0) {
-		gap01 = content[11];
-		frames = content[17];
-		height = content[18];
+		gap01 = content[0xb];
+		frames = content[0x11];
+		height = content[0x12];
 	}
 	else {
-		height = content[17];
-		gap01 = content[18];
+		height = content[0x11];
+		gap01 = content[0x12];
 	}
 	int unitWidth = 8 + ((mergeMode & 1) << 1);
 	int players = (mergeMode & 4) != 0 ? 4 : 2;
-	int dliOffset = 19 + players * frames * (1 + (height << (mergeMode & 1)));
+	int dliOffset = 0x13 + players * frames * (1 + (height << (mergeMode & 1)));
 	int bitmapStride = frames * height;
 	if (doubleLine > 1 || gap01 > unitWidth || gap23 > unitWidth || gap02 > unitWidth << 1 || contentLength < (dli ? dliOffset + 5 * bitmapStride : dliOffset))
 		return false;
@@ -19525,19 +20168,19 @@ static bool RECOIL_DecodeSprEd(RECOIL *self, uint8_t const *content, int content
 		for (int x = 0; x < width; x++) {
 			int frame = x / frameWidth;
 			int h = x % frameWidth;
-			int colorOffset = 19 + frame;
+			int colorOffset = 0x13 + frame;
 			int colorStride = frames;
 			if (dli) {
 				colorOffset = dliOffset + bitmapStride + frame * height + y;
 				colorStride = bitmapStride;
 			}
-			int bitmapOffset = 19 + players * frames + frame * height + y;
-			int c = RECOIL_GetSprEdPair(content, bitmapOffset, bitmapStride, colorOffset, colorStride, h, gap01);
+			int bitmapOffset = 0x13 + players * frames + frame * height + y;
+			int c = RECOIL_GetSprEdPair(content, bitmapOffset, bitmapStride, players * bitmapStride, colorOffset, colorStride, h, gap01);
 			if (c < 0 && players == 4)
-				c = RECOIL_GetSprEdPair(content, bitmapOffset + 2 * bitmapStride, bitmapStride, colorOffset + 2 * colorStride, colorStride, h - gap02, gap23);
+				c = RECOIL_GetSprEdPair(content, bitmapOffset + 2 * bitmapStride, bitmapStride, players * bitmapStride, colorOffset + 2 * colorStride, colorStride, h - gap02, gap23);
 			if (c < 0)
 				c = content[dli ? colorOffset - bitmapStride : 6];
-			c = self->atari8Palette[c & 254];
+			c = self->atari8Palette[c & 0xfe];
 			int pixelsOffset = ((y * width << doubleLine) + x) << 1;
 			self->pixels[pixelsOffset + 1] = self->pixels[pixelsOffset] = c;
 			if (doubleLine != 0)
@@ -19552,8 +20195,8 @@ static bool RECOIL_DecodeAtari8Hr(RECOIL *self, uint8_t const *content, int cont
 	if (contentLength != 16384)
 		return false;
 	RECOIL_SetSize(self, 256, 239, RECOILResolution_XE1X1, 1);
-	self->gtiaColors[6] = 0;
-	self->gtiaColors[5] = 14;
+	self->gtiaColors[6] = 0x0;
+	self->gtiaColors[5] = 0xe;
 	uint8_t frame1[61184];
 	RECOIL_DecodeAtari8Gr8(self, content, 0, frame1, 0, 239);
 	uint8_t frame2[61184];
@@ -19585,10 +20228,10 @@ static bool RECOIL_DecodeIld(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != 8195)
 		return false;
 	RECOIL_SetSize(self, 256, 128, RECOILResolution_XE2X1, 1);
-	self->gtiaColors[8] = 0;
-	self->gtiaColors[4] = 6;
-	self->gtiaColors[5] = 2;
-	self->gtiaColors[6] = 10;
+	self->gtiaColors[8] = 0x0;
+	self->gtiaColors[4] = 0x6;
+	self->gtiaColors[5] = 0x2;
+	self->gtiaColors[6] = 0xa;
 	uint8_t frame1[32768];
 	RECOIL_DecodeAtari8Gr15(self, content, 0, 32, frame1, 0, 256, 128);
 	uint8_t frame2[32768];
@@ -19611,25 +20254,25 @@ static bool RECOIL_DecodeInp(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeIge(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 6160 || content[0] != 255 || content[1] != 255 || content[2] != 246 || content[3] != 163 || content[4] != 255 || content[5] != 187 || content[6] != 255 || content[7] != 95)
+	if (contentLength != 6160 || content[0] != 0xff || content[1] != 0xff || content[2] != 0xf6 || content[3] != 0xa3 || content[4] != 0xff || content[5] != 0xbb || content[6] != 0xff || content[7] != 0x5f)
 		return false;
 	RECOIL_SetSize(self, 256, 96, RECOILResolution_XE2X1, 1);
 	uint8_t frame1[24576];
 	RECOIL_SetBakPF012(self, content, 8, 1);
-	RECOIL_DecodeAtari8Gr15(self, content, 16, 32, frame1, 0, 256, 96);
+	RECOIL_DecodeAtari8Gr15(self, content, 0x10, 32, frame1, 0, 256, 96);
 	uint8_t frame2[24576];
 	RECOIL_SetBakPF012(self, content, 12, 1);
-	RECOIL_DecodeAtari8Gr15(self, content, 3088, 32, frame2, 0, 256, 96);
+	RECOIL_DecodeAtari8Gr15(self, content, 0xc10, 32, frame2, 0, 256, 96);
 	return RECOIL_ApplyAtari8PaletteBlend(self, frame1, frame2);
 }
 
 static bool RECOIL_DecodeInt(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 18 || !RECOIL_IsStringAt(content, 0, "INT95a") || content[8] != 15 || content[9] != 43)
+	if (contentLength < 18 || !RECOIL_IsStringAt(content, 0, "INT95a") || content[8] != 0xf || content[9] != 0x2b)
 		return false;
 	int contentStride = content[6];
 	int height = content[7];
-	if (contentStride == 0 || contentStride > 320 || height == 0 || height > 239 || 18 + contentStride * height * 2 != contentLength)
+	if (contentStride == 0 || contentStride > 40 || height == 0 || height > 239 || 18 + contentStride * height * 2 != contentLength)
 		return false;
 	int width = contentStride << 3;
 	RECOIL_SetSize(self, width, height, RECOILResolution_XE2X1, 1);
@@ -19650,9 +20293,9 @@ static bool RECOIL_DecodeIst(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t frame1[64000];
 	uint8_t frame2[64000];
 	for (int y = 0; y < 200; y++) {
-		RECOIL_SetBakPF012(self, content, 16384 + y, 200);
+		RECOIL_SetBakPF012(self, content, 0x4000 + y, 200);
 		RECOIL_DecodeAtari8Gr15(self, content, 16 + y * 40, 0, frame1, y * 320, 320, 1);
-		RECOIL_DecodeAtari8Gr15(self, content, 8208 + y * 40, 0, frame2, y * 320, 320, 1);
+		RECOIL_DecodeAtari8Gr15(self, content, 0x2010 + y * 40, 0, frame2, y * 320, 320, 1);
 	}
 	return RECOIL_ApplyAtari8PaletteBlend(self, frame1, frame2);
 }
@@ -19679,7 +20322,7 @@ static bool RECOIL_DecodeMcp(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeAtari8Raw(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 15372 && RECOIL_IsStringAt(content, 0, "XLPB") && RECOIL_DecodeGr15Blend(self, content, 4, 15364, 192);
+	return contentLength == 15372 && RECOIL_IsStringAt(content, 0, "XLPB") && RECOIL_DecodeGr15Blend(self, content, 4, 0x3c04, 192);
 }
 
 static bool RECOIL_DecodeXlp(RECOIL *self, uint8_t const *content, int contentLength)
@@ -19764,7 +20407,7 @@ static bool RECOIL_DecodeLum(RECOIL *self, const char *filename, uint8_t const *
 		return false;
 	RECOIL_SetSize(self, 320, 238, RECOILResolution_XE4X2, 1);
 	uint8_t frame[76160];
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	RECOIL_DecodeAtari8Gr9(self, content, 6, 40, frame, 320, 640, 320, 119);
 	uint8_t col[4767];
 	if (RECOIL_ReadCompanionFile(self, filename, "COL", "col", col, 4767) == 4766) {
@@ -19782,7 +20425,7 @@ static bool RECOIL_DecodeApc(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X2, 1);
 	uint8_t frame[61440];
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	RECOIL_DecodeAtari8Gr9(self, content, 40, 80, frame, 320, 640, 320, 96);
 	RECOIL_DecodeAtari8Gr11PalBlend(self, content, 0, 80, frame, 0);
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -19794,7 +20437,7 @@ static bool RECOIL_Decode256(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X2, 1);
 	uint8_t frame[61440];
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	RECOIL_DecodeAtari8Gr9(self, content, 3840, 40, frame, 320, 640, 320, 96);
 	RECOIL_DecodeAtari8Gr11PalBlend(self, content, 0, 40, frame, 0);
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -19806,7 +20449,7 @@ static bool RECOIL_DecodeMga(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X2, 1);
 	uint8_t frame[61440];
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	RECOIL_DecodeAtari8Gr9(self, content, 0, 80, frame, 320, 640, 320, 96);
 	RECOIL_DecodeAtari8Gr11PalBlend(self, content, 40, 80, frame, 0);
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -19827,7 +20470,7 @@ static bool RECOIL_DecodeAp3(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	}
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE4X1, 1);
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	uint8_t frame1[61440];
 	RECOIL_DecodeAtari8Gr9(self, content, 0, 80, frame1, 0, 640, 320, 96);
 	RECOIL_DecodeAtari8Gr11PalBlend(self, content, gr11Offset + 40, 80, frame1, 1);
@@ -19839,15 +20482,15 @@ static bool RECOIL_DecodeAp3(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeBgp(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 19163 || !RECOIL_IsStringAt(content, 0, "BUGBITER_APAC239I_PICTURE_V1.0") || content[30] != 255 || content[31] != 80 || content[32] != 239)
+	if (contentLength < 19163 || !RECOIL_IsStringAt(content, 0, "BUGBITER_APAC239I_PICTURE_V1.0") || content[0x1e] != 0xff || content[0x1f] != 80 || content[0x20] != 239)
 		return false;
-	int textLength = content[37] + (content[38] << 8);
-	if (contentLength != 19163 + textLength || content[39 + textLength] != 88 || content[40 + textLength] != 37 || content[9601 + textLength] != 88 || content[9602 + textLength] != 37)
+	int textLength = content[0x25] + (content[0x26] << 8);
+	if (contentLength != 19163 + textLength || content[0x27 + textLength] != 0x58 || content[0x28 + textLength] != 0x25 || content[9601 + textLength] != 0x58 || content[9602 + textLength] != 0x25)
 		return false;
 	RECOIL_SetSize(self, 320, 239, RECOILResolution_XE4X1, 1);
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[8] = 0x0;
 	uint8_t frame1[76480];
-	RECOIL_DecodeAtari8Gr9(self, content, 41 + textLength, 80, frame1, 0, 640, 320, 120);
+	RECOIL_DecodeAtari8Gr9(self, content, 0x29 + textLength, 80, frame1, 0, 640, 320, 120);
 	RECOIL_DecodeAtari8Gr11PalBlend(self, content, 9643 + textLength, 80, frame1, 1);
 	uint8_t frame2[76480];
 	RECOIL_DecodeAtari8Gr9(self, content, 81 + textLength, 80, frame2, 320, 640, 320, 119);
@@ -19859,7 +20502,7 @@ static bool RECOIL_DecodeHip(RECOIL *self, uint8_t const *content, int contentLe
 {
 	if (contentLength < 80)
 		return false;
-	static const uint8_t GR10_COLORS[9] = { 0, 0, 2, 4, 6, 8, 10, 12, 14 };
+	static const uint8_t GR10_COLORS[9] = { 0x0, 0x0, 0x2, 0x4, 0x6, 0x8, 0xa, 0xc, 0xe };
 	uint8_t frame1[76800];
 	uint8_t frame2[76800];
 	int frameLength = RECOIL_ParseAtari8ExecutableHeader(content, 0);
@@ -19871,7 +20514,7 @@ static bool RECOIL_DecodeHip(RECOIL *self, uint8_t const *content, int contentLe
 		self->leftSkip = 1;
 		RECOIL_SetGtiaColors(self, GR10_COLORS, 0);
 		RECOIL_DecodeAtari8Gr10(self, content, 6, frame1, 0, 320, height);
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		RECOIL_DecodeAtari8Gr9(self, content, 12 + frameLength, 40, frame2, 0, 320, 320, height);
 	}
 	else {
@@ -19880,7 +20523,7 @@ static bool RECOIL_DecodeHip(RECOIL *self, uint8_t const *content, int contentLe
 			return false;
 		RECOIL_SetSize(self, 320, height, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		RECOIL_DecodeAtari8Gr9(self, content, 0, 40, frame1, 0, 320, 320, height);
 		if (contentLength % 80 == 9)
 			RECOIL_SetGtiaColors(self, content, contentLength - 9);
@@ -19975,7 +20618,7 @@ static bool RECOIL_DecodeTip(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, width << 1, height << 1, RECOILResolution_XE2X2, 1);
 	self->leftSkip = 1;
-	static const uint8_t COLORS[9] = { 0, 2, 4, 6, 8, 10, 12, 14, 0 };
+	static const uint8_t COLORS[9] = { 0x0, 0x2, 0x4, 0x6, 0x8, 0xa, 0xc, 0xe, 0x0 };
 	RECOIL_SetGtiaColors(self, COLORS, 0);
 	uint8_t frame1[76160];
 	RECOIL_DecodeAtari8Gr9(self, content, 9, contentStride, frame1, width << 1, width << 2, width << 1, height);
@@ -20009,7 +20652,7 @@ static bool RECOIL_DecodeCin(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t frame2[64000];
 	for (int y = 0; y < height; y++) {
 		if (contentLength == 16384)
-			RECOIL_SetBakPF012(self, content, 15360 + y, 256);
+			RECOIL_SetBakPF012(self, content, 0x3c00 + y, 256);
 		RECOIL_DecodeAtari8Gr15(self, content, y * 40, 40, (y & 1) == 0 ? frame1 : frame2, y * 320, 320, 1);
 	}
 	RECOIL_DecodeAtari8Gr11PalBlend(self, content, 40 * height + 40, 80, frame1, 1);
@@ -20047,9 +20690,9 @@ static bool RECOIL_DecodeAgs(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != 16 + (width * height << 1))
 		return false;
 	switch (content[3]) {
-	case 11:
+	case 0xb:
 		return RECOIL_DecodeMcppVariable(self, content, 16, 7, width << 3, height << 1);
-	case 19:
+	case 0x13:
 		return RECOIL_DecodeGr9x4(self, content, 16, width << 3, height << 2);
 	default:
 		return false;
@@ -20113,10 +20756,10 @@ static bool RECOIL_DecodeRip(RECOIL *self, uint8_t const *content, int contentLe
 	int textLength = content[17];
 	if (headerLength >= contentLength || contentStride == 0 || contentStride > 80 || (contentStride & 1) != 0 || height == 0 || height > 239 || 33 + textLength >= contentLength || content[20 + textLength] != 9 || !RECOIL_IsStringAt(content, 21 + textLength, "CM:"))
 		return false;
-	if (content[7] < 16)
+	if (content[7] < 0x10)
 		contentStride >>= 1;
 	int unpackedLength = contentStride * height;
-	if (content[7] == 48)
+	if (content[7] == 0x30)
 		unpackedLength += (height + 1) >> 1 << 3;
 	uint8_t unpacked[20080] = { 0 };
 	switch (content[9]) {
@@ -20137,33 +20780,33 @@ static bool RECOIL_DecodeRip(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t frame1[76480];
 	uint8_t frame2[76480];
 	switch (content[7]) {
-	case 14:
+	case 0xe:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE2X1, 1);
 		RECOIL_DecodeAtari8Gr15(self, unpacked, 0, contentStride, frame1, 0, width, height);
 		return RECOIL_ApplyAtari8Palette(self, frame1);
-	case 15:
+	case 0xf:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE1X1, 1);
 		RECOIL_DecodeAtari8Gr8(self, unpacked, 0, frame1, 0, height);
 		return RECOIL_ApplyAtari8Palette(self, frame1);
-	case 79:
+	case 0x4f:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE4X1, 1);
 		RECOIL_DecodeAtari8Gr9(self, unpacked, 0, contentStride, frame1, 0, width, width, height);
 		return RECOIL_ApplyAtari8Palette(self, frame1);
-	case 143:
+	case 0x8f:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE4X1, 1);
 		self->leftSkip = 2;
 		RECOIL_DecodeAtari8Gr10(self, unpacked, 0, frame1, 0, width, height);
 		return RECOIL_ApplyAtari8Palette(self, frame1);
-	case 207:
+	case 0xcf:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE4X1, 1);
-		RECOIL_DecodeAtari8Gr11(self, content, 0, frame1, 0, width, height);
+		RECOIL_DecodeAtari8Gr11(self, unpacked, 0, frame1, 0, width, height);
 		return RECOIL_ApplyAtari8Palette(self, frame1);
-	case 30:
+	case 0x1e:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE2X1, 1);
 		RECOIL_DecodeAtari8Gr15(self, unpacked, 0, contentStride, frame1, 0, width, height);
 		RECOIL_DecodeAtari8Gr15(self, unpacked, height * contentStride, contentStride, frame2, 0, width, height);
 		return RECOIL_ApplyAtari8PaletteBlend(self, frame1, frame2);
-	case 16:
+	case 0x10:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE2X1, 1);
 		RECOIL_SetBakPF012(self, content, 28 + textLength, 1);
 		RECOIL_DecodeAtari8Gr15(self, unpacked, 0, contentStride << 1, frame1, 0, width << 1, height >> 1);
@@ -20173,23 +20816,23 @@ static bool RECOIL_DecodeRip(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_SetBakPF012(self, content, 28 + textLength, 1);
 		RECOIL_DecodeAtari8Gr15(self, unpacked, (height + 1) * contentStride, contentStride << 1, frame2, width, width << 1, height >> 1);
 		return RECOIL_ApplyAtari8PaletteBlend(self, frame1, frame2);
-	case 32:
+	case 0x20:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
 		RECOIL_DecodeAtari8Gr10(self, unpacked, 0, frame1, 0, width, height);
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		RECOIL_DecodeAtari8Gr9(self, unpacked, height * contentStride, contentStride, frame2, 0, width, width, height);
 		return RECOIL_ApplyAtari8PaletteBlend(self, frame1, frame2);
-	case 48:
+	case 0x30:
 		RECOIL_SetSize(self, width, height, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[0] = 0;
+		self->gtiaColors[0] = 0x0;
 		int colorsOffset = height * contentStride << 1;
 		for (int y = 0; y < height; y += 2) {
 			RECOIL_SetPM123PF0123Bak(self, unpacked, colorsOffset + (y << 2));
 			RECOIL_DecodeAtari8Gr10(self, unpacked, y * contentStride, frame1, y * width, width, y + 1 < height ? 2 : 1);
 		}
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		RECOIL_DecodeAtari8Gr9(self, unpacked, height * contentStride, contentStride, frame2, 0, width, width, height);
 		return RECOIL_ApplyAtari8PaletteBlend(self, frame1, frame2);
 	default:
@@ -20252,7 +20895,7 @@ static bool RECOIL_DecodeRmUnpacked(RECOIL *self, uint8_t const *content, int co
 	if (mode == 2)
 		self->leftSkip = 2;
 	if (mode == 1)
-		self->gtiaColors[8] = (uint8_t) (content[colorsOffset + 8] & 240);
+		self->gtiaColors[8] = (uint8_t) (content[colorsOffset + 8] & 0xf0);
 	else
 		RECOIL_SetGtiaColors(self, content, colorsOffset);
 	int height = mode == 0 ? 96 : 192;
@@ -20282,7 +20925,7 @@ static bool RECOIL_DecodeRmUnpacked(RECOIL *self, uint8_t const *content, int co
 			int reg = content[dliOffset + 128 + vcount];
 			if (reg < 9)
 				RECOIL_SetGtiaColor(self, reg, content[dliOffset + 256 + vcount]);
-			else if (reg != 128)
+			else if (reg != 0x80)
 				return false;
 		}
 	}
@@ -20300,7 +20943,7 @@ static bool RECOIL_DecodeRm(RECOIL *self, uint8_t const *content, int contentLen
 		return RECOIL_DecodeRmUnpacked(self, content, contentLength - 464, contentLength - 384, rle.unpacked, mode, resolution);
 	}
 	else if (contentLength == 8192) {
-		return RECOIL_DecodeRmUnpacked(self, content, 7680, 7808, content, mode, resolution);
+		return RECOIL_DecodeRmUnpacked(self, content, 0x1e00, 0x1e80, content, mode, resolution);
 	}
 	return false;
 }
@@ -20346,8 +20989,8 @@ static bool RECOIL_DecodeShc(RECOIL *self, uint8_t const *content, int contentLe
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE1X1, 1);
 	uint8_t frame1[61440];
 	uint8_t frame2[61440];
-	int col1 = 15360;
-	int col2 = 16640;
+	int col1 = 0x3c00;
+	int col2 = 0x4100;
 	for (int y = 0; y < 192; y++) {
 		for (int x = 0; x < 320; x++) {
 			int i = 320 * y + x;
@@ -20370,8 +21013,8 @@ static bool RECOIL_DecodeShc(RECOIL *self, uint8_t const *content, int contentLe
 			default:
 				break;
 			}
-			frame1[i] = (uint8_t) (content[col1] & ((content[i >> 3] >> bit & 1) != 0 ? 240 : 254));
-			frame2[i] = (uint8_t) (content[col2] & ((content[7680 + (i >> 3)] >> bit & 1) != 0 ? 240 : 254));
+			frame1[i] = (uint8_t) (content[col1] & ((content[i >> 3] >> bit & 1) != 0 ? 0xf0 : 0xfe));
+			frame2[i] = (uint8_t) (content[col2] & ((content[7680 + (i >> 3)] >> bit & 1) != 0 ? 0xf0 : 0xfe));
 		}
 		col1++;
 		col2++;
@@ -20392,7 +21035,7 @@ static bool RECOIL_DecodeMgp(RECOIL *self, uint8_t const *content, int contentLe
 	bitmap[3839] = 0;
 	for (int y = 0; y < 96; y++) {
 		if (rainbow < 4) {
-			self->gtiaColors[rainbow == 0 ? 8 : 3 + rainbow] = (uint8_t) ((16 + y) & 254);
+			self->gtiaColors[rainbow == 0 ? 8 : 3 + rainbow] = (uint8_t) ((16 + y) & 0xfe);
 		}
 		RECOIL_DecodeAtari8Gr7(self, bitmap, y * 40, frame, y * 640, 1);
 	}
@@ -20408,9 +21051,9 @@ static bool RECOIL_DecodeGad(RECOIL *self, uint8_t const *content, int contentLe
 	RECOIL_SetPF0123Bak(self, content, 0);
 	for (int y = 0; y < 96; y++) {
 		RECOIL_DecodeAtari8Gr7(self, content, 5 + y * 40, frame, y * 640, 1);
-		if (content[3845 + y] < 128) {
+		if (content[0xf05 + y] < 0x80) {
 			for (int i = 0; i < 4; i++)
-				self->gtiaColors[i == 3 ? 8 : 4 + i] = (uint8_t) (content[3941 + i * 96 + y] & 254);
+				self->gtiaColors[i == 3 ? 8 : 4 + i] = (uint8_t) (content[0xf65 + i * 96 + y] & 0xfe);
 		}
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -20418,47 +21061,47 @@ static bool RECOIL_DecodeGad(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeFwa(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 7960 || content[0] != 254 || content[1] != 254 || content[6] != 112 || content[7] != 112 || content[8] != 112 || content[11] != 80 || content[115] != 96 || content[205] != 65 || 7960 + content[7958] + (content[7959] << 8) != contentLength)
+	if (contentLength < 0x1f18 || content[0] != 0xfe || content[1] != 0xfe || content[6] != 0x70 || content[7] != 0x70 || content[8] != 0x70 || content[0xb] != 0x50 || content[0x73] != 0x60 || content[0xcd] != 0x41 || 0x1f18 + content[0x1f16] + (content[0x1f17] << 8) != contentLength)
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
 	uint8_t frame[61440];
 	RECOIL_SetBakPF012(self, content, 2, 1);
 	int dlOffset = 9;
-	int dliOffset = 7960;
+	int dliOffset = 0x1f18;
 	for (int y = 0; y < 192; y++) {
-		RECOIL_DecodeAtari8Gr15(self, content, 262 + 40 * y + (y >= 102 ? 16 : 0), 40, frame, y * 320, 320, 1);
+		RECOIL_DecodeAtari8Gr15(self, content, 0x106 + 40 * y + (y >= 102 ? 16 : 0), 40, frame, y * 320, 320, 1);
 		int dlInstr = content[dlOffset];
-		if (dlOffset == 9 || dlOffset == 113) {
-			if ((dlInstr & 127) != 78 || content[dlOffset + 1] != 0)
+		if (dlOffset == 9 || dlOffset == 0x71) {
+			if ((dlInstr & 0x7f) != 0x4e || content[dlOffset + 1] != 0)
 				return false;
 			dlOffset += 3;
 		}
 		else {
-			if ((dlInstr & 127) != 14)
+			if ((dlInstr & 0x7f) != 0xe)
 				return false;
 			dlOffset++;
 		}
-		if (dlInstr >= 128) {
-			if (dliOffset + 14 > contentLength || content[dliOffset] != 72 || content[dliOffset + 1] != 138 || content[dliOffset + 2] != 72 || content[dliOffset + 3] != 169 || content[dliOffset + 5] != 141 || content[dliOffset + 6] != 10 || content[dliOffset + 7] != 212)
+		if (dlInstr >= 0x80) {
+			if (dliOffset + 14 > contentLength || content[dliOffset] != 0x48 || content[dliOffset + 1] != 0x8a || content[dliOffset + 2] != 0x48 || content[dliOffset + 3] != 0xa9 || content[dliOffset + 5] != 0x8d || content[dliOffset + 6] != 0xa || content[dliOffset + 7] != 0xd4)
 				return false;
 			int a = content[dliOffset + 4];
 			dliOffset += 8;
-			while (content[dliOffset] != 32) {
+			while (content[dliOffset] != 0x20) {
 				switch (content[dliOffset]) {
-				case 169:
+				case 0xa9:
 					a = content[dliOffset + 1];
 					dliOffset += 2;
 					break;
-				case 141:
-					if (content[dliOffset + 2] != 208)
+				case 0x8d:
+					if (content[dliOffset + 2] != 0xd0)
 						return false;
 					int lo = content[dliOffset + 1];
 					switch (lo) {
-					case 22:
-					case 23:
-					case 24:
-					case 26:
-						self->gtiaColors[lo - 18] = (uint8_t) (a & 254);
+					case 0x16:
+					case 0x17:
+					case 0x18:
+					case 0x1a:
+						self->gtiaColors[lo - 0x12] = (uint8_t) (a & 0xfe);
 						break;
 					default:
 						return false;
@@ -20471,7 +21114,7 @@ static bool RECOIL_DecodeFwa(RECOIL *self, uint8_t const *content, int contentLe
 				if (dliOffset + 3 > contentLength)
 					return false;
 			}
-			if (content[dliOffset + 1] != 202 || content[dliOffset + 2] != 6)
+			if (content[dliOffset + 1] != 0xca || content[dliOffset + 2] != 0x6)
 				return false;
 			dliOffset += 3;
 		}
@@ -20523,7 +21166,7 @@ static bool RECOIL_DecodeSxs(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	uint8_t characters[128];
 	for (int i = 0; i < 128; i++)
-		characters[i] = (uint8_t) ((i & 65) | (i >> 4 & 2) | (i & 30) << 1);
+		characters[i] = (uint8_t) ((i & 0x41) | (i >> 4 & 2) | (i & 0x1e) << 1);
 	return RECOIL_DecodeAtari8Font(self, characters, content, 6);
 }
 
@@ -20532,8 +21175,8 @@ static bool RECOIL_DecodeFn2(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != 2048)
 		return false;
 	RECOIL_SetSize(self, 256, 64, RECOILResolution_XE1X1, 1);
-	self->gtiaColors[6] = 0;
-	self->gtiaColors[5] = 14;
+	self->gtiaColors[6] = 0x0;
+	self->gtiaColors[5] = 0xe;
 	uint8_t frame[16384];
 	for (int y = 0; y < 64; y += 8)
 		RECOIL_DecodeAtari8Gr0Line(self, NULL, y >> 4 << 5, content, (y & 8) << 7, frame, y << 8, 8);
@@ -20548,14 +21191,14 @@ static bool RECOIL_DecodeOdf(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t frame[10240];
 	for (int y = 0; y < 40; y++) {
 		for (int x = 0; x < 256; x++)
-			frame[(y << 8) + x] = (uint8_t) ((content[y / 10 * 320 + (x >> 3) * 10 + y % 10] >> (~x & 7) & 1) == 0 ? 0 : 14);
+			frame[(y << 8) + x] = (uint8_t) ((content[y / 10 * 320 + (x >> 3) * 10 + y % 10] >> (~x & 7) & 1) == 0 ? 0 : 0xe);
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
 
 static bool RECOIL_DecodeNlq(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 379 || !RECOIL_IsStringAt(content, 0, "DAISY-DOT NLQ FONT") || content[18] != 155)
+	if (contentLength < 379 || !RECOIL_IsStringAt(content, 0, "DAISY-DOT NLQ FONT") || content[18] != 0x9b)
 		return false;
 	RECOIL_SetSize(self, 320, 96, RECOILResolution_XE1X1, 1);
 	uint8_t frame[30720] = { 0 };
@@ -20567,13 +21210,13 @@ static bool RECOIL_DecodeNlq(RECOIL *self, uint8_t const *content, int contentLe
 		if (width == 0 || width > 19)
 			return false;
 		int nextContentOffset = contentOffset + (width + 1) * 2;
-		if (nextContentOffset > contentLength || content[nextContentOffset - 1] != 155)
+		if (nextContentOffset > contentLength || content[nextContentOffset - 1] != 0x9b)
 			return false;
 		int c = i < 64 ? i : i < 90 ? i + 1 : 92;
 		for (int y = 0; y < 16; y++) {
 			for (int x = 0; x < width; x++) {
 				int b = content[contentOffset + 1 + (y & 1) * width + x] >> (7 - (y >> 1)) & 1;
-				frame[((c & 240) | y) * 320 + (c & 15) * 20 + x] = (uint8_t) (b == 0 ? 0 : 14);
+				frame[((c & 0xf0) | y) * 320 + (c & 0xf) * 20 + x] = (uint8_t) (b == 0 ? 0x0 : 0xe);
 			}
 		}
 		contentOffset = nextContentOffset;
@@ -20633,10 +21276,10 @@ static bool RECOIL_DecodeLeo(RECOIL *self, uint8_t const *content, int contentLe
 	RECOIL_SetSize(self, 256, 64, RECOILResolution_XE2X1, 1);
 	uint8_t frame[16384];
 	uint8_t characters[32];
-	RECOIL_SetPF0123Bak(self, content, 2560);
+	RECOIL_SetPF0123Bak(self, content, 0xa00);
 	for (int y = 0; y < 8; y++) {
 		for (int x = 0; x < 32; x++)
-			characters[x] = content[2048 + ((x & 1) << 7) + ((y & 1) << 6) + ((y & 6) << 3) + (x >> 1)];
+			characters[x] = content[0x800 + ((x & 1) << 7) + ((y & 1) << 6) + ((y & 6) << 3) + (x >> 1)];
 		RECOIL_DecodeAtari8Gr12Line(self, characters, 0, content, (y & 1) << 10, frame, y << 11, 0);
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -20647,10 +21290,10 @@ static bool RECOIL_DecodeAtari8Sif(RECOIL *self, uint8_t const *content, int con
 	if (contentLength != 2048)
 		return false;
 	RECOIL_SetSize(self, 256, 32, RECOILResolution_XE2X1, 1);
-	self->gtiaColors[4] = 76;
-	self->gtiaColors[5] = 204;
-	self->gtiaColors[6] = 140;
-	self->gtiaColors[8] = 0;
+	self->gtiaColors[4] = 0x4c;
+	self->gtiaColors[5] = 0xcc;
+	self->gtiaColors[6] = 0x8c;
+	self->gtiaColors[8] = 0x0;
 	uint8_t frame1[8192];
 	uint8_t frame2[8192];
 	for (int y = 0; y < 4; y++) {
@@ -20697,8 +21340,8 @@ static bool RECOIL_DecodeSge(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t font[1024];
 	memcpy(font, FuResource_atari8_fnt, 1024);
 	for (int i = 0; i < 4; i++) {
-		font[1004 + i] = font[728 + i] = 15;
-		font[1000 + i] = font[732 + i] = 240;
+		font[1004 + i] = font[728 + i] = 0xf;
+		font[1000 + i] = font[732 + i] = 0xf0;
 	}
 	RECOIL_DecodeAtari8Gr0Screen(self, content, font);
 	return true;
@@ -20766,16 +21409,16 @@ static bool RECOIL_DecodeTl4(RECOIL *self, uint8_t const *content, int contentLe
 			int c;
 			switch (content[offset + (y & 7)] >> (~x & 6) & 3) {
 			case 1:
-				c = 40;
+				c = 0x28;
 				break;
 			case 2:
-				c = 202;
+				c = 0xca;
 				break;
 			case 3:
-				c = content[offset + 8] == 0 ? 148 : 70;
+				c = content[offset + 8] == 0 ? 0x94 : 0x46;
 				break;
 			default:
-				c = 0;
+				c = 0x0;
 				break;
 			}
 			frame[(y * columns << 3) + x] = (uint8_t) c;
@@ -20786,7 +21429,7 @@ static bool RECOIL_DecodeTl4(RECOIL *self, uint8_t const *content, int contentLe
 
 static bool RECOIL_DecodeAsciiArtEditor(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength <= 0 || content[contentLength - 1] != 155)
+	if (contentLength <= 0 || content[contentLength - 1] != 0x9b)
 		return false;
 	uint8_t characters[1536];
 	int columns = 1;
@@ -20796,11 +21439,11 @@ static bool RECOIL_DecodeAsciiArtEditor(RECOIL *self, uint8_t const *content, in
 		int ch = content[contentOffset];
 		if (y >= 24)
 			return false;
-		if (ch == 155) {
+		if (ch == 0x9b) {
 			if (columns < x)
 				columns = x;
 			while (x < 64)
-				characters[y * 64 + x++] = 0;
+				characters[y * 64 + x++] = 0x0;
 			x = 0;
 			y++;
 		}
@@ -20818,7 +21461,7 @@ static bool RECOIL_DecodeAsciiArtEditor(RECOIL *self, uint8_t const *content, in
 
 static bool RECOIL_DecodeAll(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if ((contentLength & 1023) != 989)
+	if ((contentLength & 0x3ff) != 989)
 		return false;
 	RECOIL_SetPF0123Bak(self, content, contentLength - 5);
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
@@ -20948,24 +21591,34 @@ static bool RECOIL_DecodeEnvision(RECOIL *self, uint8_t const *content, int cont
 	for (; fontOffset < contentLength; fontOffset += 1033)
 		fontId2Offset[content[fontOffset]] = fontOffset + 1 + 8;
 	RECOIL_SetPF0123Bak(self, content, 3);
-	return RECOIL_DecodeEnvisionCommon(self, content, content[0] & 127, columns, rows, 8, fontId2Offset);
+	return RECOIL_DecodeEnvisionCommon(self, content, content[0] & 0x7f, columns, rows, 8, fontId2Offset);
 }
 
 static bool RECOIL_DecodeEnvisionPC(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 1035 || content[2] >= 128)
+	if (contentLength < 1035)
 		return false;
 	int columns = content[1] | content[2] << 8;
 	int rows = content[3] | content[4] << 8;
+	if (columns == 0 || rows > 2097152 / columns)
+		return false;
 	int contentOffset = 10 + columns * rows + 1024;
 	while (contentOffset < contentLength) {
 		switch (content[contentOffset++]) {
 		case 0:
 			break;
 		case 1:
-			if (contentOffset + 6 >= contentLength || content[contentOffset + 1] >= 5 || content[contentOffset + 3] >= 5 || content[contentOffset + 5] >= 5)
+			if (contentOffset + 6 >= contentLength)
 				return false;
-			contentOffset += (content[contentOffset] + (content[contentOffset + 1] << 8)) * (content[contentOffset + 2] + (content[contentOffset + 3] << 8)) * (content[contentOffset + 4] + (content[contentOffset + 5] << 8) + 1);
+			int tileWidth = content[contentOffset] | content[contentOffset + 1] << 8;
+			int tileHeight = content[contentOffset + 2] | content[contentOffset + 3] << 8;
+			int tileCount = (content[contentOffset + 4] | content[contentOffset + 5] << 8) + 1;
+			if (tileWidth != 0 && tileHeight > 134217728 / tileWidth)
+				return false;
+			int tileSize = tileWidth * tileHeight;
+			if (tileSize > 134217728 / tileCount)
+				return false;
+			contentOffset += tileCount * tileSize;
 			break;
 		case 2:
 			contentOffset += columns * rows;
@@ -20994,7 +21647,7 @@ static bool RECOIL_DecodeMcs(RECOIL *self, uint8_t const *content, int contentLe
 		for (int x = 0; x < 320; x++) {
 			int ch = content[8201 + (y >> 3) * 40 + (x >> 3)];
 			int c;
-			switch (content[fontOffset + ((ch & 127) << 3) + (y & 7)] >> (~x & 6) & 3) {
+			switch (content[fontOffset + ((ch & 0x7f) << 3) + (y & 7)] >> (~x & 6) & 3) {
 			case 0:
 				c = x / 80;
 				int pmgBit = (x >> 3) % 10;
@@ -21020,7 +21673,7 @@ static bool RECOIL_DecodeMcs(RECOIL *self, uint8_t const *content, int contentLe
 				c = 6 + (ch >> 7);
 				break;
 			}
-			frame[y * 320 + x] = (uint8_t) (content[c] & 254);
+			frame[y * 320 + x] = (uint8_t) (content[c] & 0xfe);
 		}
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -21039,7 +21692,7 @@ static int RECOIL_Gr12GtiaNibbleToGr8(int nibble, int ch, bool gtia10)
 		return 1;
 	case 3:
 	case 7:
-		return (ch & 128) == 0 ? 2 : 3;
+		return (ch & 0x80) == 0 ? 2 : 3;
 	case 8:
 		return gtia10 ? 8 : 4;
 	case 9:
@@ -21047,15 +21700,15 @@ static int RECOIL_Gr12GtiaNibbleToGr8(int nibble, int ch, bool gtia10)
 	case 10:
 		return 5;
 	case 11:
-		return (ch & 128) == 0 ? 6 : 7;
+		return (ch & 0x80) == 0 ? 6 : 7;
 	case 12:
-		return gtia10 || (ch & 128) == 0 ? 8 : 12;
+		return gtia10 || (ch & 0x80) == 0 ? 8 : 12;
 	case 13:
-		return (ch & 128) == 0 ? 8 : 12;
+		return (ch & 0x80) == 0 ? 8 : 12;
 	case 14:
-		return (ch & 128) == 0 ? 9 : 13;
+		return (ch & 0x80) == 0 ? 9 : 13;
 	case 15:
-		return (ch & 128) == 0 ? 10 : 15;
+		return (ch & 0x80) == 0 ? 10 : 15;
 	default:
 		return 0;
 	}
@@ -21063,7 +21716,7 @@ static int RECOIL_Gr12GtiaNibbleToGr8(int nibble, int ch, bool gtia10)
 
 static int RECOIL_Gr12GtiaByteToGr8(int b, int ch, bool gtia10)
 {
-	return RECOIL_Gr12GtiaNibbleToGr8(b >> 4, ch, gtia10) << 4 | RECOIL_Gr12GtiaNibbleToGr8(b & 15, ch, gtia10);
+	return RECOIL_Gr12GtiaNibbleToGr8(b >> 4, ch, gtia10) << 4 | RECOIL_Gr12GtiaNibbleToGr8(b & 0xf, ch, gtia10);
 }
 
 static void RECOIL_DecodeIceFrame(const RECOIL *self, uint8_t const *content, int charactersOffset, int fontOffset, uint8_t *frame, IceFrameMode mode)
@@ -21087,33 +21740,33 @@ static void RECOIL_DecodeIceFrame(const RECOIL *self, uint8_t const *content, in
 			switch (charactersOffset) {
 			case -1:
 				;
-				static const uint8_t ROW2CHAR1[16] = { 64, 0, 32, 96, 192, 128, 160, 224, 64, 0, 32, 96, 192, 128, 160, 224 };
+				static const uint8_t ROW2CHAR1[16] = { 0x40, 0x0, 0x20, 0x60, 0xc0, 0x80, 0xa0, 0xe0, 0x40, 0x0, 0x20, 0x60, 0xc0, 0x80, 0xa0, 0xe0 };
 				ch = ROW2CHAR1[y >> (3 + doubleLine)] + col;
 				break;
 			case -2:
 				;
-				static const uint8_t ROW2CHAR2[16] = { 64, 0, 32, 96, 192, 128, 160, 224, 192, 128, 160, 224, 64, 0, 32, 96 };
+				static const uint8_t ROW2CHAR2[16] = { 0x40, 0x0, 0x20, 0x60, 0xc0, 0x80, 0xa0, 0xe0, 0xc0, 0x80, 0xa0, 0xe0, 0x40, 0x0, 0x20, 0x60 };
 				ch = ROW2CHAR2[y >> (3 + doubleLine)] + col;
 				break;
 			default:
 				ch = (y / 24 << 8) + content[charactersOffset + (y >> 3) * 40 + col];
 				break;
 			}
-			int b = content[fontOffset + ((ch & ~128) << 3) + (y >> doubleLine & 7)];
+			int b = content[fontOffset + ((ch & ~0x80) << 3) + (y >> doubleLine & 7)];
 			switch (mode) {
 			case IceFrameMode_GR0:
 			case IceFrameMode_GR0_GTIA9:
 			case IceFrameMode_GR0_GTIA10:
 			case IceFrameMode_GR0_GTIA11:
-				if (charactersOffset < 0 && (ch & 128) != 0)
-					b ^= 255;
+				if (charactersOffset < 0 && (ch & 0x80) != 0)
+					b ^= 0xff;
 				bitmap[col] = (uint8_t) b;
 				break;
 			case IceFrameMode_GR12:
 				for (int x = col == 0 ? self->leftSkip : 0; x < 8; x++) {
 					int c = b >> (~x & 6) & 3;
-					int gr12Registers = (ch & 128) == 0 ? 25928 : 30024;
-					frame[frameOffset + (col << 3) + x - self->leftSkip] = self->gtiaColors[gr12Registers >> (c << 2) & 15];
+					int gr12Registers = (ch & 0x80) == 0 ? 0x6548 : 0x7548;
+					frame[frameOffset + (col << 3) + x - self->leftSkip] = self->gtiaColors[gr12Registers >> (c << 2) & 0xf];
 				}
 				break;
 			case IceFrameMode_GR12_GTIA9:
@@ -21178,15 +21831,15 @@ static void RECOIL_DecodeIce20Frame(const RECOIL *self, uint8_t const *content, 
 		int row = y >> 5;
 		int c = (second ? row / 3 : row % 3) + 1;
 		for (int col = 0; col < 32; col++) {
-			int ch = ((y & 24) << 1) + (col >> 1);
+			int ch = ((y & 0x18) << 1) + (col >> 1);
 			int b = content[fontOffset + (ch << 3) + (y & 7)];
-			b = (col & 1) == 0 ? b >> 4 : b & 15;
+			b = (col & 1) == 0 ? b >> 4 : b & 0xf;
 			b = ((b & 8) << 3 | (b & 4) << 2 | (b & 2) << 1 | (b & 1)) * c;
 			if (mode == 10) {
-				if ((b & 112) == 64)
-					b = 128 + (b & 15);
+				if ((b & 0x70) == 0x40)
+					b = 0x80 + (b & 0xf);
 				if ((b & 7) == 4)
-					b = (b & 240) + 8;
+					b = (b & 0xf0) + 8;
 			}
 			bitmap[col] = (uint8_t) b;
 		}
@@ -21208,6 +21861,7 @@ static void RECOIL_DecodeIce20Frame(const RECOIL *self, uint8_t const *content, 
 
 static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int contentLength, bool font, int mode)
 {
+	static const uint8_t ICE20_GTIA11_COLORS[7] = { 0, 1, 2, 3, 5, 7, 8 };
 	uint8_t frame1[73728];
 	uint8_t frame2[73728];
 	switch (mode) {
@@ -21215,11 +21869,11 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 2053)
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE1X1, 1);
-		self->gtiaColors[5] = (uint8_t) (content[1] & 254);
-		self->gtiaColors[6] = (uint8_t) (content[3] & 254);
+		self->gtiaColors[5] = (uint8_t) (content[1] & 0xfe);
+		self->gtiaColors[6] = (uint8_t) (content[3] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 5, frame1, IceFrameMode_GR0);
-		self->gtiaColors[5] = (uint8_t) (content[2] & 254);
-		self->gtiaColors[6] = (uint8_t) (content[4] & 254);
+		self->gtiaColors[5] = (uint8_t) (content[2] & 0xfe);
+		self->gtiaColors[6] = (uint8_t) (content[4] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1029, frame2, IceFrameMode_GR0);
 		break;
 	case 1:
@@ -21232,7 +21886,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 	case 2:
 		if (!RECOIL_VerifyIce(self, content, contentLength, font, 2058, 18314, RECOILResolution_XE2X1))
 			return false;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_SetPF0123Even(self, content, 2);
 		RECOIL_DecodeIceFrame(self, content, font ? -1 : 16394, 10, frame1, IceFrameMode_GR12);
 		RECOIL_SetPF0123Even(self, content, 3);
@@ -21252,7 +21906,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		RECOIL_SetPF21(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, font ? -1 : 16391, 7, frame1, IceFrameMode_GR0);
 		RECOIL_SetBakPF0123(self, content, 2);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, font ? -2 : 16391, 1031, frame2, IceFrameMode_GR12);
 		break;
 	case 4:
@@ -21269,7 +21923,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE4X1, 1);
 		self->leftSkip = 2;
-		self->gtiaColors[0] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[0] = (uint8_t) (content[1] & 0xfe);
 		for (int i = 0; i < 8; i++)
 			RECOIL_SetGtiaColor(self, i + 1, content[2 + i * 2]);
 		if (contentLength == 2065) {
@@ -21289,18 +21943,18 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE4X1, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR0_GTIA9);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR0_GTIA9);
 		break;
 	case 7:
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE4X1, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR0_GTIA11);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR0_GTIA11);
 		break;
 	case 8:
@@ -21308,7 +21962,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 10, frame1, IceFrameMode_GR0_GTIA9);
 		RECOIL_SetGtiaColors(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, -2, 1034, frame2, IceFrameMode_GR0_GTIA10);
@@ -21318,9 +21972,9 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 10, frame1, IceFrameMode_GR0_GTIA11);
-		self->gtiaColors[0] = 0;
+		self->gtiaColors[0] = 0x0;
 		RECOIL_SetPM123PF0123Bak(self, content, 2);
 		RECOIL_DecodeIceFrame(self, content, -2, 1034, frame2, IceFrameMode_GR0_GTIA10);
 		break;
@@ -21328,19 +21982,19 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE4X1, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR0_GTIA9);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR0_GTIA11);
 		break;
 	case 11:
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE1X1, 1);
-		self->gtiaColors[6] = 0;
-		self->gtiaColors[5] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[6] = 0x0;
+		self->gtiaColors[5] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR0);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR0_GTIA11);
 		break;
 	case 12:
@@ -21349,7 +22003,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE1X1, 1);
 		RECOIL_SetPF21(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR0);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR0_GTIA9);
 		break;
 	case 13:
@@ -21357,10 +22011,10 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE1X1, 1);
 		RECOIL_SetPF21(self, content, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 11, frame1, IceFrameMode_GR0);
 		self->leftSkip = 2;
-		self->gtiaColors[0] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[0] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_SetPM123PF0123Bak(self, content, 3);
 		RECOIL_DecodeIceFrame(self, content, -2, 1035, frame2, IceFrameMode_GR0_GTIA10);
 		break;
@@ -21370,7 +22024,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		RECOIL_SetSize(self, 256, 128, RECOILResolution_XE2X1, 1);
 		RECOIL_SetBakPF0123(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, -2, 1030, frame2, IceFrameMode_GR12_GTIA11);
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		RECOIL_DecodeIceFrame(self, content, -1, 6, frame1, IceFrameMode_GR12);
 		break;
 	case 15:
@@ -21389,7 +22043,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		RECOIL_SetGtiaColors(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, -2, 1034, frame2, IceFrameMode_GR12_GTIA10);
 		self->leftSkip = 0;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 10, frame1, IceFrameMode_GR12);
 		break;
 	case 17:
@@ -21397,7 +22051,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetBakPF0123(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, font ? -2 : 16390, 1030, frame2, IceFrameMode_GR0_GTIA11);
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		RECOIL_DecodeIceFrame(self, content, font ? -1 : 16390, 6, frame1, IceFrameMode_GR12);
 		break;
 	case 18:
@@ -21411,7 +22065,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (!RECOIL_VerifyIce(self, content, contentLength, font, 2058, 17354, RECOILResolution_XE2X1))
 			return false;
 		RECOIL_SetPF0123Bak(self, content, 5);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, font ? -1 : 16394, 10, frame1, IceFrameMode_GR12);
 		self->leftSkip = 2;
 		RECOIL_SetGtiaColors(self, content, 1);
@@ -21431,7 +22085,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_XE4X2, 1);
 		self->leftSkip = 2;
-		self->gtiaColors[0] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[0] = (uint8_t) (content[1] & 0xfe);
 		for (int i = 0; i < 8; i++)
 			RECOIL_SetGtiaColor(self, i + 1, content[2 + i * 2]);
 		RECOIL_DecodeIceFrame(self, content, -1, 17, frame1, IceFrameMode_GR13_GTIA10);
@@ -21443,18 +22097,18 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_XE4X2, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR13_GTIA9);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR13_GTIA9);
 		break;
 	case 25:
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_XE4X2, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR13_GTIA11);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR13_GTIA11);
 		break;
 	case 26:
@@ -21462,7 +22116,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_XE2X2, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 10, frame1, IceFrameMode_GR13_GTIA9);
 		RECOIL_SetGtiaColors(self, content, 1);
 		RECOIL_DecodeIceFrame(self, content, -2, 1034, frame2, IceFrameMode_GR13_GTIA10);
@@ -21472,9 +22126,9 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_XE2X2, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 10, frame1, IceFrameMode_GR13_GTIA11);
-		self->gtiaColors[0] = 0;
+		self->gtiaColors[0] = 0x0;
 		RECOIL_SetPM123PF0123Bak(self, content, 2);
 		RECOIL_DecodeIceFrame(self, content, -2, 1034, frame2, IceFrameMode_GR13_GTIA10);
 		break;
@@ -21482,9 +22136,9 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 2051)
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_XE4X2, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -1, 3, frame1, IceFrameMode_GR13_GTIA9);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIceFrame(self, content, -2, 1027, frame2, IceFrameMode_GR13_GTIA11);
 		break;
 	case 31:
@@ -21492,7 +22146,6 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE4X1, 1);
 		self->leftSkip = 2;
-		static const uint8_t ICE20_GTIA11_COLORS[7] = { 0, 1, 2, 3, 5, 7, 8 };
 		for (int i = 0; i < 7; i++)
 			RECOIL_SetGtiaColor(self, ICE20_GTIA11_COLORS[i], content[1 + i]);
 		RECOIL_DecodeIce20Frame(self, content, false, 8, frame1, 10);
@@ -21503,7 +22156,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE4X1, 1);
 		self->leftSkip = 2;
-		self->gtiaColors[0] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[0] = (uint8_t) (content[1] & 0xfe);
 		for (int i = 1; i < 7; i++)
 			RECOIL_SetGtiaColor(self, ICE20_GTIA11_COLORS[i], content[i * 2]);
 		RECOIL_DecodeIce20Frame(self, content, false, 14, frame1, 10);
@@ -21515,18 +22168,18 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 1027)
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE4X1, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, false, 3, frame1, 9);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, true, 515, frame2, 9);
 		break;
 	case 34:
 		if (contentLength != 1027)
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE4X1, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, false, 3, frame1, 11);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, true, 515, frame2, 11);
 		break;
 	case 35:
@@ -21534,7 +22187,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, false, 8, frame1, 9);
 		for (int i = 0; i < 7; i++)
 			RECOIL_SetGtiaColor(self, ICE20_GTIA11_COLORS[i], content[1 + i]);
@@ -21545,7 +22198,7 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE2X1, 1);
 		self->leftSkip = 1;
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, false, 8, frame1, 11);
 		self->gtiaColors[0] = 0;
 		for (int i = 1; i < 7; i++)
@@ -21556,9 +22209,9 @@ static bool RECOIL_DecodeAtari8Ice(RECOIL *self, uint8_t const *content, int con
 		if (contentLength != 1027)
 			return false;
 		RECOIL_SetSize(self, 256, 288, RECOILResolution_XE4X1, 1);
-		self->gtiaColors[8] = (uint8_t) (content[1] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, false, 3, frame1, 9);
-		self->gtiaColors[8] = (uint8_t) (content[2] & 254);
+		self->gtiaColors[8] = (uint8_t) (content[2] & 0xfe);
 		RECOIL_DecodeIce20Frame(self, content, true, 515, frame2, 11);
 		break;
 	default:
@@ -21572,16 +22225,16 @@ static bool RECOIL_DecodeIp2(RECOIL *self, uint8_t const *content, int contentLe
 	if (contentLength != 17358 || content[0] != 1)
 		return false;
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
-	self->gtiaColors[8] = (uint8_t) (content[1] & 254);
-	self->gtiaColors[4] = (uint8_t) (content[5] & 254);
-	self->gtiaColors[5] = (uint8_t) (content[7] & 254);
-	self->gtiaColors[6] = (uint8_t) (content[9] & 254);
-	self->gtiaColors[7] = (uint8_t) (content[11] & 254);
+	self->gtiaColors[8] = (uint8_t) (content[1] & 0xfe);
+	self->gtiaColors[4] = (uint8_t) (content[5] & 0xfe);
+	self->gtiaColors[5] = (uint8_t) (content[7] & 0xfe);
+	self->gtiaColors[6] = (uint8_t) (content[9] & 0xfe);
+	self->gtiaColors[7] = (uint8_t) (content[11] & 0xfe);
 	uint8_t frame1[61440];
 	RECOIL_DecodeIceFrame(self, content, 16398, 14, frame1, IceFrameMode_GR12);
 	self->leftSkip = 2;
 	for (int i = 0; i < 4; i++) {
-		self->gtiaColors[i] = (uint8_t) (content[1 + i] & 254);
+		self->gtiaColors[i] = (uint8_t) (content[1 + i] & 0xfe);
 		RECOIL_SetGtiaColor(self, 4 + i, content[6 + i * 2]);
 	}
 	RECOIL_SetGtiaColor(self, 8, content[13]);
@@ -21597,10 +22250,10 @@ static void RECOIL_DecodeAtari8RgbScreen(RECOIL *self, uint8_t const *screens, i
 		RECOIL_DecodeAtari8Gr9(self, screens, screensOffset, 40, frame, 0, self->width, self->width, self->height);
 	}
 	else {
-		self->gtiaColors[8] = 0;
+		self->gtiaColors[8] = 0x0;
 		self->gtiaColors[4] = (uint8_t) (color | 4);
-		self->gtiaColors[5] = (uint8_t) (color | 10);
-		self->gtiaColors[6] = (uint8_t) (color | 14);
+		self->gtiaColors[5] = (uint8_t) (color | 0xa);
+		self->gtiaColors[6] = (uint8_t) (color | 0xe);
 		RECOIL_DecodeAtari8Gr15(self, screens, screensOffset, 40, frame, 0, self->width, self->height);
 	}
 }
@@ -21643,18 +22296,18 @@ static bool RECOIL_DecodeAtari8Rgb(RECOIL *self, uint8_t const *content, int con
 			else {
 				int leftRgb = leftRgbs[y];
 				int screenOffset = y * 40 + (x >> 1);
-				screens[screenOffset] = (uint8_t) ((leftRgb >> 4 & 240) | rgb >> 8);
-				screens[7680 + screenOffset] = (uint8_t) ((leftRgb & 240) | (rgb >> 4 & 15));
-				screens[15360 + screenOffset] = (uint8_t) ((leftRgb << 4 & 240) | (rgb & 15));
+				screens[screenOffset] = (uint8_t) ((leftRgb >> 4 & 0xf0) | rgb >> 8);
+				screens[7680 + screenOffset] = (uint8_t) ((leftRgb & 0xf0) | (rgb >> 4 & 0xf));
+				screens[15360 + screenOffset] = (uint8_t) ((leftRgb << 4 & 0xf0) | (rgb & 0xf));
 			}
 		}
 	}
 	uint8_t frame1[61440];
-	RECOIL_DecodeAtari8RgbScreen(self, screens, 0, 48, frame1);
+	RECOIL_DecodeAtari8RgbScreen(self, screens, 0, 0x30, frame1);
 	uint8_t frame2[61440];
-	RECOIL_DecodeAtari8RgbScreen(self, screens, 7680, 192, frame2);
+	RECOIL_DecodeAtari8RgbScreen(self, screens, 7680, 0xc0, frame2);
 	uint8_t frame3[61440];
-	RECOIL_DecodeAtari8RgbScreen(self, screens, 15360, 112, frame3);
+	RECOIL_DecodeAtari8RgbScreen(self, screens, 15360, 0x70, frame3);
 	return RECOIL_ApplyAtari8PaletteBlend3(self, frame1, frame2, frame3);
 }
 
@@ -21667,11 +22320,11 @@ static bool RECOIL_DrawBlazingPaddlesVector(const RECOIL *self, uint8_t const *c
 		return false;
 	while (contentOffset < contentLength) {
 		int control = content[contentOffset++];
-		if (control == 8)
+		if (control == 0x8)
 			return true;
 		for (; control >= 0; control -= 16) {
 			if ((control & 4) == 0)
-				frame[frameOffset + 1] = frame[frameOffset] = 14;
+				frame[frameOffset + 1] = frame[frameOffset] = 0xe;
 			switch (control & 3) {
 			case 0:
 				frameOffset += 2;
@@ -21746,7 +22399,7 @@ static bool RECOIL_DecodeBlazingPaddlesVectors(RECOIL *self, uint8_t const *cont
 
 static bool RECOIL_DecodeChr(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	return contentLength == 3072 && RECOIL_DecodeBlazingPaddlesVectors(self, content, contentLength, 28672);
+	return contentLength == 3072 && RECOIL_DecodeBlazingPaddlesVectors(self, content, contentLength, 0x7000);
 }
 
 static bool RECOIL_DecodeShp(RECOIL *self, uint8_t const *content, int contentLength)
@@ -21755,9 +22408,9 @@ static bool RECOIL_DecodeShp(RECOIL *self, uint8_t const *content, int contentLe
 		return true;
 	switch (contentLength) {
 	case 1024:
-		return RECOIL_DecodeBlazingPaddlesVectors(self, content, contentLength, 31744);
+		return RECOIL_DecodeBlazingPaddlesVectors(self, content, contentLength, 0x7c00);
 	case 4384:
-		return RECOIL_DecodeGr7(self, content, 528, 3844);
+		return RECOIL_DecodeGr7(self, content, 0x210, 3844);
 	case 10018:
 		return RECOIL_DecodeOcp(self, content, contentLength);
 	default:
@@ -21767,10 +22420,10 @@ static bool RECOIL_DecodeShp(RECOIL *self, uint8_t const *content, int contentLe
 
 static void RECOIL_DrawSpcChar(uint8_t *pixels, int x1, int y1, int ch)
 {
-	if (ch < 32 || ch > 95)
+	if (ch < 0x20 || ch > 0x5f)
 		return;
 	uint8_t const *font = FuResource_atari8_fnt;
-	int fontOffset = (ch - 32) << 3;
+	int fontOffset = (ch - 0x20) << 3;
 	for (int y = 0; y < 8 && y1 + y < 192; y++) {
 		for (int x = 0; x < 4 && x1 + x < 160; x++)
 			pixels[(y1 + y) * 160 + x1 + x] = (uint8_t) (font[fontOffset + y] >> (6 - x * 2) & 3);
@@ -21828,19 +22481,19 @@ static void RECOIL_PlotSpcPattern(uint8_t *pixels, int x, int y, int pattern)
 
 static void RECOIL_DrawSpcBrush(uint8_t *pixels, int x1, int y1, int brush, int pattern)
 {
-	static const uint8_t BRUSHES[128] = { 0, 0, 0, 0, 0, 0, 16, 16, 0, 0, 0, 0, 0, 0, 0, 0,
-		0, 0, 0, 0, 0, 48, 48, 48, 48, 0, 0, 0, 0, 0, 0, 0,
-		0, 0, 0, 0, 16, 56, 56, 56, 56, 16, 0, 0, 0, 0, 0, 0,
-		0, 0, 16, 56, 56, 124, 124, 124, 124, 56, 56, 16, 0, 0, 0, 0,
-		0, 24, 24, 60, 60, 126, 126, 126, 126, 60, 60, 24, 24, 0, 0, 0,
-		16, 56, 124, 124, 124, 254, 254, 254, 254, 124, 124, 124, 56, 16, 0, 0,
-		0, 0, 16, 40, 40, 80, 60, 120, 20, 40, 40, 16, 0, 0, 0, 0,
-		16, 40, 84, 40, 84, 186, 124, 124, 186, 84, 40, 84, 40, 16, 0, 0 };
+	static const uint8_t BRUSHES[128] = { 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x10, 0x10, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+		0x0, 0x0, 0x0, 0x0, 0x0, 0x30, 0x30, 0x30, 0x30, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+		0x0, 0x0, 0x0, 0x0, 0x10, 0x38, 0x38, 0x38, 0x38, 0x10, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+		0x0, 0x0, 0x10, 0x38, 0x38, 0x7c, 0x7c, 0x7c, 0x7c, 0x38, 0x38, 0x10, 0x0, 0x0, 0x0, 0x0,
+		0x0, 0x18, 0x18, 0x3c, 0x3c, 0x7e, 0x7e, 0x7e, 0x7e, 0x3c, 0x3c, 0x18, 0x18, 0x0, 0x0, 0x0,
+		0x10, 0x38, 0x7c, 0x7c, 0x7c, 0xfe, 0xfe, 0xfe, 0xfe, 0x7c, 0x7c, 0x7c, 0x38, 0x10, 0x0, 0x0,
+		0x0, 0x0, 0x10, 0x28, 0x28, 0x50, 0x3c, 0x78, 0x14, 0x28, 0x28, 0x10, 0x0, 0x0, 0x0, 0x0,
+		0x10, 0x28, 0x54, 0x28, 0x54, 0xba, 0x7c, 0x7c, 0xba, 0x54, 0x28, 0x54, 0x28, 0x10, 0x0, 0x0 };
 	for (int y = 0; y < 16 && y1 + y < 192; y++) {
 		int brushShape = BRUSHES[brush * 16 + y];
 		for (int x = 0; x < 8 && x1 + x < 160; x++) {
 			if ((brushShape >> (7 - x) & 1) != 0)
-				RECOIL_PlotSpcPattern(pixels, x, y, pattern);
+				RECOIL_PlotSpcPattern(pixels, x1 + x, y1 + y, pattern);
 		}
 	}
 }
@@ -21877,64 +22530,64 @@ static bool RECOIL_DecodeAtari8Spc(RECOIL *self, uint8_t const *content, int con
 	int lineX = 0;
 	int lineY = 0;
 	int brush = 0;
-	int pattern = 8840;
+	int pattern = 0x2288;
 	int lineColor = 3;
 	int x;
 	int y;
 	for (int contentOffset = 2; content[contentOffset] != 0;) {
 		switch (content[contentOffset]) {
-		case 16:
+		case 0x10:
 			if (contentOffset + 3 >= contentLength)
 				return false;
 			textX = content[contentOffset + 1];
 			textY = content[contentOffset + 2];
 			contentOffset += 3;
 			break;
-		case 32:
-		case 33:
-		case 34:
-		case 35:
+		case 0x20:
+		case 0x21:
+		case 0x22:
+		case 0x23:
 			if (contentOffset + 1 >= contentLength)
 				return false;
 			lineColor = content[contentOffset] & 3;
 			contentOffset++;
 			break;
-		case 48:
-		case 80:
+		case 0x30:
+		case 0x50:
 			if (contentOffset + 2 >= contentLength)
 				return false;
 			RECOIL_DrawSpcChar(pixels, textX, textY, content[contentOffset + 1]);
 			textX += 4;
 			contentOffset += 2;
 			break;
-		case 64:
-		case 65:
-		case 66:
-		case 67:
-		case 68:
-		case 69:
-		case 70:
-		case 71:
+		case 0x40:
+		case 0x41:
+		case 0x42:
+		case 0x43:
+		case 0x44:
+		case 0x45:
+		case 0x46:
+		case 0x47:
 			if (contentOffset + 1 >= contentLength)
 				return false;
 			brush = content[contentOffset] & 7;
 			contentOffset++;
 			break;
-		case 96:
+		case 0x60:
 			if (contentOffset + 2 >= contentLength)
 				return false;
 			pattern = content[contentOffset + 1];
-			static const int PATTERNS[71] = { 0, 21845, 43690, 65535, 4420, 8840, 13260, 26265, 30685, 48110, 5457, 10914, 16371, 16388, 27302, 32759,
-				32776, 38233, 49147, 49164, 54621, 60078, 21896, 8908, 13124, 17561, 17629, 30617, 35054, 34918, 39406, 52343,
-				52411, 56763, 7089, 5465, 5469, 38237, 16392, 16396, 32780, 27308, 10926, 27298, 32763, 16379, 49143, 21892,
-				8900, 13128, 17553, 17617, 30609, 35042, 34914, 39393, 52339, 52403, 56755, 21900, 8904, 13132, 17565, 17625,
-				30621, 35046, 34926, 39397, 52347, 52407, 56759 };
+			static const int PATTERNS[71] = { 0x0, 0x5555, 0xaaaa, 0xffff, 0x1144, 0x2288, 0x33cc, 0x6699, 0x77dd, 0xbbee, 0x1551, 0x2aa2, 0x3ff3, 0x4004, 0x6aa6, 0x7ff7,
+				0x8008, 0x9559, 0xbffb, 0xc00c, 0xd55d, 0xeaae, 0x5588, 0x22cc, 0x3344, 0x4499, 0x44dd, 0x7799, 0x88ee, 0x8866, 0x99ee, 0xcc77,
+				0xccbb, 0xddbb, 0x1bb1, 0x1559, 0x155d, 0x955d, 0x4008, 0x400c, 0x800c, 0x6aac, 0x2aae, 0x6aa2, 0x7ffb, 0x3ffb, 0xbff7, 0x5584,
+				0x22c4, 0x3348, 0x4491, 0x44d1, 0x7791, 0x88e2, 0x8862, 0x99e1, 0xcc73, 0xccb3, 0xddb3, 0x558c, 0x22c8, 0x334c, 0x449d, 0x44d9,
+				0x779d, 0x88e6, 0x886e, 0x99e5, 0xcc7b, 0xccb7, 0xddb7 };
 			if (pattern >= 71)
 				return false;
 			pattern = PATTERNS[pattern];
 			contentOffset += 2;
 			break;
-		case 112:
+		case 0x70:
 			if (contentOffset + 7 >= contentLength)
 				return false;
 			for (y = content[contentOffset + 1]; y <= content[contentOffset + 2]; y++) {
@@ -21944,14 +22597,14 @@ static bool RECOIL_DecodeAtari8Spc(RECOIL *self, uint8_t const *content, int con
 			}
 			contentOffset += 7;
 			break;
-		case 128:
+		case 0x80:
 			if (contentOffset + 3 >= contentLength)
 				return false;
 			lineX = content[contentOffset + 1];
 			lineY = content[contentOffset + 2];
 			contentOffset += 3;
 			break;
-		case 160:
+		case 0xa0:
 			if (contentOffset + 3 >= contentLength)
 				return false;
 			x = content[contentOffset + 1];
@@ -21961,13 +22614,13 @@ static bool RECOIL_DecodeAtari8Spc(RECOIL *self, uint8_t const *content, int con
 			lineY = y;
 			contentOffset += 3;
 			break;
-		case 192:
+		case 0xc0:
 			if (contentOffset + 3 >= contentLength)
 				return false;
 			RECOIL_DrawSpcBrush(pixels, content[contentOffset + 1], content[contentOffset + 2], brush, pattern);
 			contentOffset += 3;
 			break;
-		case 224:
+		case 0xe0:
 			if (contentOffset + 3 >= contentLength)
 				return false;
 			if (!RECOIL_FillSpc(pixels, content[contentOffset + 1], content[contentOffset + 2], pattern))
@@ -21981,12 +22634,58 @@ static bool RECOIL_DecodeAtari8Spc(RECOIL *self, uint8_t const *content, int con
 	RECOIL_SetSize(self, 320, 192, RECOILResolution_XE2X1, 1);
 	uint8_t frame[61440];
 	for (y = 0; y < 192; y++) {
-		static const uint8_t DEFAULT_COLORS[4] = { 0, 21, 149, 54 };
+		static const uint8_t DEFAULT_COLORS[4] = { 0x0, 0x15, 0x95, 0x36 };
 		int colorsOffset = lineColors[y >> 1];
 		uint8_t const *colors = colorsOffset == 0 ? DEFAULT_COLORS : content;
 		for (x = 0; x < 160; x++) {
 			int offset = y * 320 + x * 2;
-			frame[offset + 1] = frame[offset] = (uint8_t) (colors[colorsOffset + pixels[y * 160 + x]] & 254);
+			frame[offset + 1] = frame[offset] = (uint8_t) (colors[colorsOffset + pixels[y * 160 + x]] & 0xfe);
+		}
+	}
+	return RECOIL_ApplyAtari8Palette(self, frame);
+}
+
+static bool RECOIL_GetMcmSprite(uint8_t const *content, int x, int y)
+{
+	if ((y & 7) == 0)
+		return false;
+	static const uint8_t OFFSETS[20] = { 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 5, 3, 3, 3,
+		3, 5, 4, 4 };
+	int b = content[0x2cb0 + OFFSETS[x >> 4] * 30 + (y >> 3)];
+	static const uint8_t BITS[20] = { 7, 5, 3, 1, 7, 5, 3, 1, 7, 5, 3, 1, 5, 7, 5, 3,
+		1, 7, 7, 5 };
+	return (b >> (BITS[x >> 4] ^ (x >> 3 & 1)) & 1) != 0;
+}
+
+static bool RECOIL_DecodeMcm(RECOIL *self, uint8_t const *content, int contentLength)
+{
+	if (contentLength != 11626)
+		return false;
+	RECOIL_SetSize(self, 320, 240, RECOILResolution_XE2X1, 1);
+	uint8_t frame[76800];
+	for (int y = 0; y < 240; y++) {
+		for (int x = 0; x < 320; x++) {
+			int ch = content[0x2800 + (y & ~7) * 5 + (x >> 3)];
+			int c;
+			switch (content[(y / 24 << 10) + ((ch & 0x7f) << 3) + (y & 7)] >> (~x & 6) & 3) {
+			case 0:
+				c = content[RECOIL_GetMcmSprite(content, x, y) ? 0x2d69 : 0x2d64];
+				break;
+			case 1:
+				c = content[0x2d65];
+				break;
+			case 2:
+				c = content[0x2d66];
+				break;
+			case 3:
+				c = content[0x2d67 + (ch >> 7)];
+				if (RECOIL_GetMcmSprite(content, x, y))
+					c |= content[0x2d69];
+				break;
+			default:
+				abort();
+			}
+			frame[y * 320 + x] = (uint8_t) (c & 0xfe);
 		}
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
@@ -22002,46 +22701,46 @@ static bool RECOIL_DecodeHcm(RECOIL *self, uint8_t const *content, int contentLe
 	switch (content[6]) {
 	case 0:
 		leftSprite = 2;
-		gtia.base.prior = 0;
+		gtia.base.prior = 0x0;
 		break;
 	case 2:
 		leftSprite = 1;
-		gtia.base.prior = 36;
+		gtia.base.prior = 0x24;
 		break;
 	default:
 		return false;
 	}
-	gtia.base.playerHpos[3] = gtia.base.playerHpos[3 - leftSprite] = 104;
-	gtia.base.missileHpos[leftSprite] = gtia.base.missileHpos[0] = 136;
-	gtia.base.missileHpos[3] = gtia.base.missileHpos[3 - leftSprite] = 144;
+	gtia.base.playerHpos[3] = gtia.base.playerHpos[3 - leftSprite] = 0x68;
+	gtia.base.missileHpos[leftSprite] = gtia.base.missileHpos[0] = 0x88;
+	gtia.base.missileHpos[3] = gtia.base.missileHpos[3 - leftSprite] = 0x90;
 	for (int i = 0; i < 4; i++)
 		gtia.base.missileSize[i] = gtia.base.playerSize[i] = 4;
-	gtia.base.colors[8] = (uint8_t) (content[7] & 254);
-	gtia.base.colors[3 - leftSprite] = gtia.base.colors[0] = (uint8_t) (content[8] & 254);
-	gtia.base.colors[3] = gtia.base.colors[leftSprite] = (uint8_t) (content[9] & 254);
-	gtia.base.colors[4] = (uint8_t) (content[10] & 254);
-	gtia.base.colors[5] = (uint8_t) (content[11] & 254);
-	gtia.base.colors[6] = (uint8_t) (content[12] & 254);
+	gtia.base.colors[8] = (uint8_t) (content[7] & 0xfe);
+	gtia.base.colors[3 - leftSprite] = gtia.base.colors[0] = (uint8_t) (content[8] & 0xfe);
+	gtia.base.colors[3] = gtia.base.colors[leftSprite] = (uint8_t) (content[9] & 0xfe);
+	gtia.base.colors[4] = (uint8_t) (content[10] & 0xfe);
+	gtia.base.colors[5] = (uint8_t) (content[11] & 0xfe);
+	gtia.base.colors[6] = (uint8_t) (content[12] & 0xfe);
 	gtia.base.content = content;
 	gtia.base.playfieldColumns = 32;
 	RECOIL_SetSize(self, 256, 192, RECOILResolution_XE2X1, 1);
 	uint8_t frame[49152];
 	for (int y = 0; y < 192; y++) {
-		gtia.base.playerHpos[leftSprite] = gtia.base.playerHpos[0] = 72;
-		GtiaRenderer_ProcessSpriteDma(&gtia.base, content, 816 + y);
-		GtiaRenderer_StartLine(&gtia.base, 64);
-		GtiaRenderer_DrawSpan(&gtia.base, y, 64, 128, AnticMode_FOUR_COLOR, frame, 256, 0);
-		gtia.base.playerHpos[leftSprite] = gtia.base.playerHpos[0] = 152;
-		gtia.base.playerGraphics[0] = content[48 + y];
-		gtia.base.playerGraphics[leftSprite] = content[304 + y];
-		GtiaRenderer_DrawSpan(&gtia.base, y, 128, 192, AnticMode_FOUR_COLOR, frame, 256, 0);
+		gtia.base.playerHpos[leftSprite] = gtia.base.playerHpos[0] = 0x48;
+		GtiaRenderer_ProcessSpriteDma(&gtia.base, content, 0x330 + y);
+		GtiaRenderer_StartLine(&gtia.base, 0x40);
+		GtiaRenderer_DrawSpan(&gtia.base, y, 0x40, 0x80, AnticMode_FOUR_COLOR, frame, 256, 0);
+		gtia.base.playerHpos[leftSprite] = gtia.base.playerHpos[0] = 0x98;
+		gtia.base.playerGraphics[0] = content[0x30 + y];
+		gtia.base.playerGraphics[leftSprite] = content[0x130 + y];
+		GtiaRenderer_DrawSpan(&gtia.base, y, 0x80, 0xc0, AnticMode_FOUR_COLOR, frame, 256, 0);
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
 
 static bool RECOIL_DecodeGed(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength != 11302 || content[0] != 255 || content[1] != 255 || content[2] != 48 || content[3] != 83 || content[4] != 79 || content[5] != 127)
+	if (contentLength != 11302 || content[0] != 0xff || content[1] != 0xff || content[2] != 0x30 || content[3] != 0x53 || content[4] != 0x4f || content[5] != 0x7f)
 		return false;
 	int cycle = content[3300];
 	if (cycle > 7)
@@ -22049,15 +22748,15 @@ static bool RECOIL_DecodeGed(RECOIL *self, uint8_t const *content, int contentLe
 	GedRenderer gtia;
 	GedRenderer_Construct(&gtia);
 	GtiaRenderer_SetSpriteSizes(gtia.base.missileSize, content[3291]);
-	gtia.base.colors[7] = (uint8_t) (content[3293] & 254);
-	gtia.base.colors[8] = (uint8_t) (content[3294] & 254);
+	gtia.base.colors[7] = (uint8_t) (content[3293] & 0xfe);
+	gtia.base.colors[8] = (uint8_t) (content[3294] & 0xfe);
 	int prior = content[3292];
 	gtia.base.prior = prior;
 	for (int i = 0; i < 4; i++) {
 		GtiaRenderer_SetPlayerSize(&gtia.base, i, content[3290] >> ((3 - i) << 1));
-		gtia.base.playerHpos[i] = (uint8_t) (48 + content[3295 + i]);
-		gtia.base.missileHpos[i] = (uint8_t) ((prior & 16) == 0 ? gtia.base.playerHpos[i] + (gtia.base.playerSize[i] << 3) : i == 0 ? 48 + content[3299] : gtia.base.missileHpos[i - 1] + (gtia.base.missileSize[i - 1] << 1));
-		gtia.base.colors[i] = (uint8_t) (content[3286 + i] & 254);
+		gtia.base.playerHpos[i] = (uint8_t) (0x30 + content[3295 + i]);
+		gtia.base.missileHpos[i] = (uint8_t) ((prior & 0x10) == 0 ? gtia.base.playerHpos[i] + (gtia.base.playerSize[i] << 3) : i == 0 ? 0x30 + content[3299] : gtia.base.missileHpos[i - 1] + (gtia.base.missileSize[i - 1] << 1));
+		gtia.base.colors[i] = (uint8_t) (content[0xcd6 + i] & 0xfe);
 	}
 	gtia.base.content = content;
 	gtia.base.playfieldColumns = 40;
@@ -22065,51 +22764,51 @@ static bool RECOIL_DecodeGed(RECOIL *self, uint8_t const *content, int contentLe
 	uint8_t frame[64000];
 	for (int y = 0; y < 200; y++) {
 		GtiaRenderer_ProcessSpriteDma(&gtia.base, content, 2034 + y);
-		GtiaRenderer_Poke(&gtia.base, content[206 + y] & 31, content[6 + y]);
-		gtia.base.colors[4] = (uint8_t) (content[406 + y] & 254);
-		gtia.base.colors[5] = (uint8_t) (content[606 + y] & 254);
-		gtia.base.colors[6] = (uint8_t) (content[806 + y] & 254);
-		GtiaRenderer_StartLine(&gtia.base, 48);
-		int hpos = GtiaRenderer_DrawSpan(&gtia.base, y, 48, 63 + (cycle << 3), AnticMode_FOUR_COLOR, frame, 320, 0);
-		gtia.base.colors[4] = (uint8_t) (content[1006 + y] & 254);
+		GtiaRenderer_Poke(&gtia.base, content[206 + y] & 0x1f, content[6 + y]);
+		gtia.base.colors[4] = (uint8_t) (content[406 + y] & 0xfe);
+		gtia.base.colors[5] = (uint8_t) (content[606 + y] & 0xfe);
+		gtia.base.colors[6] = (uint8_t) (content[806 + y] & 0xfe);
+		GtiaRenderer_StartLine(&gtia.base, 0x30);
+		int hpos = GtiaRenderer_DrawSpan(&gtia.base, y, 0x30, 63 + (cycle << 3), AnticMode_FOUR_COLOR, frame, 320, 0);
+		gtia.base.colors[4] = (uint8_t) (content[1006 + y] & 0xfe);
 		hpos = GtiaRenderer_DrawSpan(&gtia.base, y, hpos, cycle < 4 ? hpos + 32 : 107 + (cycle << 2), AnticMode_FOUR_COLOR, frame, 320, 0);
-		gtia.base.colors[5] = (uint8_t) (content[1206 + y] & 254);
+		gtia.base.colors[5] = (uint8_t) (content[1206 + y] & 0xfe);
 		hpos = GtiaRenderer_DrawSpan(&gtia.base, y, hpos, 123 + (cycle << 2), AnticMode_FOUR_COLOR, frame, 320, 0);
-		gtia.base.colors[6] = (uint8_t) (content[1406 + y] & 254);
+		gtia.base.colors[6] = (uint8_t) (content[1406 + y] & 0xfe);
 		hpos = GtiaRenderer_DrawSpan(&gtia.base, y, hpos, hpos + 24, AnticMode_FOUR_COLOR, frame, 320, 0);
-		gtia.base.colors[4] = (uint8_t) (content[1606 + y] & 254);
+		gtia.base.colors[4] = (uint8_t) (content[1606 + y] & 0xfe);
 		hpos = GtiaRenderer_DrawSpan(&gtia.base, y, hpos, hpos + 24, AnticMode_FOUR_COLOR, frame, 320, 0);
-		gtia.base.colors[5] = (uint8_t) (content[1806 + y] & 254);
-		GtiaRenderer_DrawSpan(&gtia.base, y, hpos, 208, AnticMode_FOUR_COLOR, frame, 320, 0);
+		gtia.base.colors[5] = (uint8_t) (content[1806 + y] & 0xfe);
+		GtiaRenderer_DrawSpan(&gtia.base, y, hpos, 0xd0, AnticMode_FOUR_COLOR, frame, 320, 0);
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
 
 static bool RECOIL_DecodePgr(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 1776 || 6 + RECOIL_ParseAtari8ExecutableHeader(content, 0) != contentLength || content[2] != 6 || content[3] != 130 || !RECOIL_IsStringAt(content, 8, "PowerGFX"))
+	if (contentLength < 1776 || 6 + RECOIL_ParseAtari8ExecutableHeader(content, 0) != contentLength || content[2] != 6 || content[3] != 0x82 || !RECOIL_IsStringAt(content, 8, "PowerGFX"))
 		return false;
 	PgrRenderer gtia;
 	PgrRenderer_Construct(&gtia);
 	for (int i = 0; i < 14; i++) {
-		GtiaRenderer_Poke(&gtia.base, i, content[504 + i]);
-		GtiaRenderer_Poke(&gtia.base, 14 + i, content[760 + i]);
+		GtiaRenderer_Poke(&gtia.base, i, content[0x1f8 + i]);
+		GtiaRenderer_Poke(&gtia.base, 14 + i, content[0x2f8 + i]);
 	}
 	gtia.base.content = content;
-	int dmaCtl = content[774];
-	switch (dmaCtl & 243) {
-	case 49:
+	int dmaCtl = content[0x306];
+	switch (dmaCtl & 0xf3) {
+	case 0x31:
 		gtia.base.playfieldColumns = 32;
 		break;
-	case 50:
+	case 0x32:
 		gtia.base.playfieldColumns = 40;
 		break;
 	default:
 		return false;
 	}
-	int dlOffset = 16;
-	int rasterOffset = content[6] + (content[7] << 8) - 33280;
-	if (rasterOffset < 1536)
+	int dlOffset = 0x10;
+	int rasterOffset = content[6] + (content[7] << 8) - 0x8200;
+	if (rasterOffset < 0x600)
 		return false;
 	gtia.screenOffset = -1;
 	int a = 0;
@@ -22119,67 +22818,67 @@ static bool RECOIL_DecodePgr(RECOIL *self, uint8_t const *content, int contentLe
 		int hpos = -11;
 		int dlOp = content[dlOffset++];
 		switch (dlOp) {
-		case 0:
-		case 14:
-		case 15:
+		case 0x0:
+		case 0xe:
+		case 0xf:
 			break;
-		case 65:
+		case 0x41:
 			dlOffset--;
 			break;
-		case 78:
-		case 79:
+		case 0x4e:
+		case 0x4f:
 			hpos += 4;
-			gtia.screenOffset = content[dlOffset] + (content[dlOffset + 1] << 8) - 33280;
+			gtia.screenOffset = content[dlOffset] + (content[dlOffset + 1] << 8) - 0x8200;
 			dlOffset += 2;
 			break;
 		default:
 			return false;
 		}
 		AnticMode anticMode;
-		switch (dlOp & 15) {
-		case 14:
+		switch (dlOp & 0xf) {
+		case 0xe:
 			anticMode = AnticMode_FOUR_COLOR;
-			if (resolution == RECOILResolution_XE4X1 && gtia.base.prior < 64)
+			if (resolution == RECOILResolution_XE4X1 && gtia.base.prior < 0x40)
 				resolution = RECOILResolution_XE2X1;
 			break;
-		case 15:
+		case 0xf:
 			anticMode = AnticMode_HI_RES;
-			if (gtia.base.prior < 64)
+			if (gtia.base.prior < 0x40)
 				resolution = RECOILResolution_XE1X1;
 			break;
 		default:
 			anticMode = AnticMode_BLANK;
 			break;
 		}
-		if (anticMode != AnticMode_BLANK && (gtia.screenOffset < 1536 || gtia.screenOffset + 40 > contentLength))
+		if (anticMode != AnticMode_BLANK && (gtia.screenOffset < 0x600 || gtia.screenOffset + 40 > contentLength))
 			return false;
-		GtiaRenderer_StartLine(&gtia.base, 44);
-		if ((dmaCtl & 12) != 0) {
+		GtiaRenderer_StartLine(&gtia.base, 0x2c);
+		if ((dmaCtl & 0xc) != 0) {
 			hpos += 2;
 			if ((dmaCtl & 4) != 0)
-				gtia.base.missileGraphics = content[264 + y];
+				gtia.base.missileGraphics = content[0x108 + y];
 			if ((dmaCtl & 8) != 0) {
 				hpos += 8;
-				GtiaRenderer_ProcessPlayerDma(&gtia.base, content, 520 + y);
+				GtiaRenderer_ProcessPlayerDma(&gtia.base, content, 0x208 + y);
 			}
 		}
 		for (int cpuCycles = 1;;) {
 			if (rasterOffset >= contentLength)
 				return false;
 			int rasterOp = content[rasterOffset++];
-			if ((rasterOp & 32) != 0) {
+			if ((rasterOp & 0x20) != 0) {
 				if (rasterOffset >= contentLength)
 					return false;
 				cpuCycles += 2;
 				a = content[rasterOffset++];
 			}
-			int addr = rasterOp & 31;
-			if (addr <= 27) {
+			int addr = rasterOp & 0x1f;
+			if (addr <= 0x1b) {
 				int untilHpos = GtiaRenderer_AdvanceCpuCycles(&gtia.base, hpos, cpuCycles, anticMode != AnticMode_BLANK);
-				GtiaRenderer_DrawSpan(&gtia.base, y, hpos >= 44 ? hpos : 44, untilHpos < 212 ? untilHpos : 212, anticMode, frame, 336, 0);
+				GtiaRenderer_DrawSpan(&gtia.base, y, hpos >= 0x2c ? hpos : 0x2c, untilHpos < 0xd4 ? untilHpos : 0xd4, anticMode, frame, 336, 0);
 				hpos = untilHpos;
 				GtiaRenderer_Poke(&gtia.base, addr, a);
-				if (rasterOp >= 128)
+				if (rasterOp >= 0x80)
 					break;
 				cpuCycles = 4;
 			}
@@ -22190,7 +22889,7 @@ static bool RECOIL_DecodePgr(RECOIL *self, uint8_t const *content, int contentLe
 				cpuCycles += nops << 1;
 			}
 		}
-		GtiaRenderer_DrawSpan(&gtia.base, y, hpos >= 44 ? hpos : 44, 212, anticMode, frame, 336, 0);
+		GtiaRenderer_DrawSpan(&gtia.base, y, hpos >= 0x2c ? hpos : 0x2c, 0xd4, anticMode, frame, 336, 0);
 		if (anticMode != AnticMode_BLANK)
 			gtia.screenOffset += gtia.base.playfieldColumns;
 	}
@@ -22206,16 +22905,16 @@ static bool RECOIL_HasG2fRaster(uint8_t const *content, int contentOffset, int c
 		case 1:
 		case 2:
 		case 3:
-		case 65:
-		case 66:
-		case 67:
-		case 97:
-		case 98:
-		case 99:
+		case 0x41:
+		case 0x42:
+		case 0x43:
+		case 0x61:
+		case 0x62:
+		case 0x63:
 			break;
-		case 129:
-		case 130:
-		case 131:
+		case 0x81:
+		case 0x82:
+		case 0x83:
 			if (content[contentOffset + 1] != hitClr)
 				return true;
 			break;
@@ -22252,7 +22951,7 @@ static bool RECOIL_DecodeMch(RECOIL *self, uint8_t const *content, int contentLe
 	AnticMode anticMode;
 	switch (content[0] & 3) {
 	case 0:
-		if (sprites && RECOIL_HasG2fRaster(content, bitmapLength + 6080, 6960, 30))
+		if (sprites && RECOIL_HasG2fRaster(content, bitmapLength + 6080, 6960, 0x1e))
 			return false;
 		anticMode = AnticMode_FIVE_COLOR;
 		break;
@@ -22260,7 +22959,7 @@ static bool RECOIL_DecodeMch(RECOIL *self, uint8_t const *content, int contentLe
 		anticMode = AnticMode_FIVE_COLOR;
 		break;
 	case 2:
-		if (sprites && RECOIL_HasG2fRaster(content, bitmapLength + 6080, 6960, 30))
+		if (sprites && RECOIL_HasG2fRaster(content, bitmapLength + 6080, 6960, 0x1e))
 			return false;
 		anticMode = AnticMode_FOUR_COLOR;
 		break;
@@ -22269,7 +22968,7 @@ static bool RECOIL_DecodeMch(RECOIL *self, uint8_t const *content, int contentLe
 	}
 	RECOILResolution resolution;
 	int gtiaMode = 0;
-	switch (content[0] & 60) {
+	switch (content[0] & 0x3c) {
 	case 0:
 		anticMode = AnticMode_HI_RES;
 		resolution = RECOILResolution_XE1X1;
@@ -22280,17 +22979,17 @@ static bool RECOIL_DecodeMch(RECOIL *self, uint8_t const *content, int contentLe
 	case 8:
 		anticMode = AnticMode_HI_RES;
 		resolution = RECOILResolution_XE4X1;
-		gtiaMode = 64;
+		gtiaMode = 0x40;
 		break;
-	case 24:
+	case 0x18:
 		anticMode = AnticMode_HI_RES;
 		resolution = RECOILResolution_XE4X1;
-		gtiaMode = 128;
+		gtiaMode = 0x80;
 		break;
-	case 40:
+	case 0x28:
 		anticMode = AnticMode_HI_RES;
 		resolution = RECOILResolution_XE4X1;
-		gtiaMode = 192;
+		gtiaMode = 0xc0;
 		break;
 	default:
 		return false;
@@ -22307,7 +23006,7 @@ static bool RECOIL_DecodeMch(RECOIL *self, uint8_t const *content, int contentLe
 	gtia.base.playfieldColumns = columns;
 	gtia.dliPlus = false;
 	for (int i = 0; i < bitmapLength; i += 9) {
-		if ((content[i] & 64) != 0) {
+		if ((content[i] & 0x40) != 0) {
 			gtia.dliPlus = true;
 			break;
 		}
@@ -22325,22 +23024,22 @@ static bool RECOIL_DecodeMch(RECOIL *self, uint8_t const *content, int contentLe
 			gtia.base.prior = gtiaMode | content[colorsOffset + 4560];
 			GtiaRenderer_ProcessSpriteDma(&gtia.base, content, colorsOffset + 4800);
 		}
-		GtiaRenderer_StartLine(&gtia.base, 44);
-		GtiaRenderer_DrawSpan(&gtia.base, y, 44, 212, anticMode, frame, 336, 0);
+		GtiaRenderer_StartLine(&gtia.base, 0x2c);
+		GtiaRenderer_DrawSpan(&gtia.base, y, 0x2c, 0xd4, anticMode, frame, 336, 0);
 	}
 	return RECOIL_ApplyAtari8Palette(self, frame);
 }
 
 static bool RECOIL_G2fHasRaster(uint8_t const *content, int contentOffset)
 {
-	return RECOIL_HasG2fRaster(content, contentOffset, 2880, content[0] < 128 ? 22 : 30);
+	return RECOIL_HasG2fRaster(content, contentOffset, 2880, content[0] < 0x80 ? 0x16 : 0x1e);
 }
 
 static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int contentLength, uint8_t *frame, int yOffset)
 {
 	if (contentLength < 155711)
 		return false;
-	int columns = content[0] & 127;
+	int columns = content[0] & 0x7f;
 	switch (columns) {
 	case 32:
 	case 40:
@@ -22350,13 +23049,13 @@ static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int c
 		return false;
 	}
 	int fontsOffset = 3 + 30 * columns;
-	int fontNumberOffset = fontsOffset + (((content[2] & 127) + 1) << 10);
+	int fontNumberOffset = fontsOffset + (((content[2] & 0x7f) + 1) << 10);
 	if (contentLength < fontNumberOffset + 153724)
 		return false;
 	bool charMode;
 	int vbxeOffset = fontNumberOffset + 155231;
 	int inverse2Offset = -1;
-	switch (content[fontNumberOffset + 147679] & 127) {
+	switch (content[fontNumberOffset + 147679] & 0x7f) {
 	case 1:
 		if (RECOIL_G2fHasRaster(content, fontNumberOffset + 147934))
 			return false;
@@ -22370,7 +23069,7 @@ static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int c
 			return false;
 		charMode = false;
 		break;
-	case 66:
+	case 0x42:
 		charMode = true;
 		inverse2Offset = vbxeOffset + 138244;
 		if (contentLength < inverse2Offset + 30 * columns)
@@ -22403,7 +23102,7 @@ static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int c
 	gtia.vbxeOffset = vbxeOffset;
 	for (int y = 0; y < 240; y++) {
 		int row = y >> 3;
-		gtia.fontOffset = fontsOffset + ((content[fontNumberOffset + row] & 127) << 10);
+		gtia.fontOffset = fontsOffset + ((content[fontNumberOffset + row] & 0x7f) << 10);
 		if (gtia.fontOffset >= fontNumberOffset)
 			return false;
 		int spriteOffset = fontNumberOffset + 2334 + (y << 1);
@@ -22411,7 +23110,7 @@ static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int c
 		static const uint8_t PRIORS[5] = { 4, 2, 1, 8, 0 };
 		if (prior >= 5)
 			return false;
-		prior = PRIORS[prior] | (content[spriteOffset + 1025] & 48);
+		prior = PRIORS[prior] | (content[spriteOffset + 1025] & 0x30);
 		AnticMode anticMode;
 		switch (content[fontNumberOffset + 153694 + row]) {
 		case 1:
@@ -22425,11 +23124,11 @@ static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int c
 			break;
 		case 4:
 			;
-			static const uint8_t GTIA_MODES[8] = { 64, 64, 64, 64, 64, 128, 192, 64 };
+			static const uint8_t GTIA_MODES[8] = { 0x40, 0x40, 0x40, 0x40, 0x40, 0x80, 0xc0, 0x40 };
 			prior |= GTIA_MODES[content[1] & 7];
 			anticMode = AnticMode_HI_RES;
 			break;
-		case 255:
+		case 0xff:
 			anticMode = AnticMode_BLANK;
 			break;
 		default:
@@ -22441,13 +23140,13 @@ static bool RECOIL_DecodeG2fUnpacked(RECOIL *self, uint8_t const *content, int c
 		for (int i = 0; i < 4; i++) {
 			if (!G2fRenderer_SetSprite(gtia.base.playerHpos, gtia.base.playerSize, i, content, spriteOffset) || !G2fRenderer_SetSprite(gtia.base.missileHpos, gtia.base.missileSize, i, content, spriteOffset + 512))
 				return false;
-			gtia.base.playerGraphics[i] = content[colorsOffset + 6400 + (i << 9)];
-			missileGraphics |= content[colorsOffset + 6656 + (i << 9)] >> 6 << (i << 1);
+			gtia.base.playerGraphics[i] = content[colorsOffset + 0x1900 + (i << 9)];
+			missileGraphics |= content[colorsOffset + 0x1a00 + (i << 9)] >> 6 << (i << 1);
 		}
 		gtia.base.missileGraphics = missileGraphics;
 		gtia.base.prior = prior;
-		GtiaRenderer_StartLine(&gtia.base, 44);
-		GtiaRenderer_DrawSpan(&gtia.base, y, 44, 212, anticMode, frame, 336, yOffset);
+		GtiaRenderer_StartLine(&gtia.base, 0x2c);
+		GtiaRenderer_DrawSpan(&gtia.base, y, 0x2c, 0xd4, anticMode, frame, 336, yOffset);
 	}
 	return true;
 }
@@ -22496,6 +23195,8 @@ static bool RECOIL_DecodeVsc(RECOIL *self, const char *vscFilename, uint8_t cons
 			if (Stream_ReadByte(&s) != '\n')
 				return false;
 			height += 240;
+			if (height > 399457)
+				return false;
 			break;
 		case '/':
 		case ':':
@@ -22537,17 +23238,17 @@ static bool RECOIL_DecodeDap(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	RECOIL_SetSize(self, 320, 240, RECOILResolution_VBXE1X1, 1);
 	for (int i = 0; i < 256; i++)
-		self->contentPalette[i] = content[76800 + i] << 16 | content[77056 + i] << 8 | content[77312 + i];
+		self->contentPalette[i] = content[0x12c00 + i] << 16 | content[0x12d00 + i] << 8 | content[0x12e00 + i];
 	RECOIL_DecodeBytes(self, content, 0);
 	return true;
 }
 
 static bool RECOIL_DecodeTandyPnt(RECOIL *self, uint8_t const *content, int contentLength)
 {
-	if (contentLength < 236 || content[0] != 19 || content[1] != 'P' || content[2] != 'N' || content[3] != 'T')
+	if (contentLength < 236 || content[0] != 0x13 || content[1] != 'P' || content[2] != 'N' || content[3] != 'T')
 		return false;
 	RECOIL_SetSize(self, 312, 176, RECOILResolution_TANDY1X1, 1);
-	static const int PALETTE[16] = { 0, 153, 39168, 3381657, 10027008, 13382604, 13395456, 10066329, 10053171, 6697983, 3394560, 6737100, 16764108, 16751103, 16776960, 16777215 };
+	static const int PALETTE[16] = { 0x0, 0x99, 0x9900, 0x339999, 0x990000, 0xcc33cc, 0xcc6600, 0x999999, 0x996633, 0x6633ff, 0x33cc00, 0x66cccc, 0xffcccc, 0xff99ff, 0xffff00, 0xffffff };
 	if (contentLength == 27478) {
 		memcpy(self->contentPalette, PALETTE, 16 * sizeof(int));
 		RECOIL_DecodeNibbles(self, content, 22, 156);
@@ -22567,7 +23268,7 @@ static bool RECOIL_DecodeTandyPnt(RECOIL *self, uint8_t const *content, int cont
 			contentOffset += 2;
 		}
 		self->pixels[pixelsOffset] = PALETTE[repeatValue >> 4];
-		self->pixels[pixelsOffset + 1] = PALETTE[repeatValue & 15];
+		self->pixels[pixelsOffset + 1] = PALETTE[repeatValue & 0xf];
 	}
 	return contentOffset == contentLength;
 }
@@ -22616,7 +23317,7 @@ static bool RECOIL_DecodeAwbmPalette(RECOIL *self, uint8_t const *content, int c
 		return false;
 	for (int i = 0; i < colors; i++) {
 		int rgb = RECOIL_GetR8G8B8Color(content, paletteOffset + 4 + i * 3);
-		self->contentPalette[i] = (rgb & 4144959) << 2 | (rgb >> 4 & 197379);
+		self->contentPalette[i] = (rgb & 0x3f3f3f) << 2 | (rgb >> 4 & 0x30303);
 	}
 	return true;
 }
@@ -22653,14 +23354,15 @@ static bool RECOIL_DecodeEpa(RECOIL *self, uint8_t const *content, int contentLe
 		return false;
 	int width = columns * 8;
 	int height = rows * 14;
-	RECOIL_SetSize(self, width, height, RECOILResolution_PC1X1, 1);
+	if (!RECOIL_SetSize(self, width, height, RECOILResolution_PC1X1, 1))
+		return false;
 	int bitmapOffset = 2 + columns * rows;
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) {
 			int ch = y / 14 * columns + (x >> 3);
 			int attribute = content[2 + ch];
 			int b = content[bitmapOffset + ch * 14 + y % 14] >> (~x & 7) & 1;
-			self->pixels[y * width + x] = RECOIL_CGA_PALETTE[b == 0 ? attribute >> 4 : attribute & 15];
+			self->pixels[y * width + x] = RECOIL_CGA_PALETTE[b == 0 ? attribute >> 4 : attribute & 0xf];
 		}
 	}
 	return true;
@@ -22672,7 +23374,7 @@ static void RECOIL_DecodeBkMono(RECOIL *self, uint8_t const *content, int height
 		for (int x = 0; x < 512; x++) {
 			int c = content[(y >> 1 << 6) + (x >> 3)] >> (x & 7) & 1;
 			if (c != 0)
-				c = 16777215;
+				c = 0xffffff;
 			self->pixels[(y << 9) + x] = c;
 		}
 	}
@@ -22682,10 +23384,10 @@ static void RECOIL_DecodeBkColorFrame(RECOIL *self, uint8_t const *content, int 
 {
 	paletteOffset <<= 2;
 	for (int i = 0; i < 65536; i++) {
-		static const int PALETTE[64] = { 0, 255, 65280, 16711680, 0, 16776960, 16711935, 16711680, 0, 65535, 255, 16711935, 0, 65280, 65535, 16776960,
-			0, 16711935, 65535, 16777215, 0, 16777215, 16777215, 16777215, 0, 12582912, 8388608, 16711680, 0, 65280, 65535, 16776960,
-			0, 12583104, 8388863, 16711935, 0, 16776960, 8388863, 12582912, 0, 16776960, 12583104, 16711680, 0, 65535, 16776960, 16711680,
-			0, 16711680, 65280, 65535, 0, 65535, 16776960, 16777215, 0, 16776960, 65280, 16777215, 0, 65535, 65280, 16777215 };
+		static const int PALETTE[64] = { 0x0, 0xff, 0xff00, 0xff0000, 0x0, 0xffff00, 0xff00ff, 0xff0000, 0x0, 0xffff, 0xff, 0xff00ff, 0x0, 0xff00, 0xffff, 0xffff00,
+			0x0, 0xff00ff, 0xffff, 0xffffff, 0x0, 0xffffff, 0xffffff, 0xffffff, 0x0, 0xc00000, 0x800000, 0xff0000, 0x0, 0xff00, 0xffff, 0xffff00,
+			0x0, 0xc000c0, 0x8000ff, 0xff00ff, 0x0, 0xffff00, 0x8000ff, 0xc00000, 0x0, 0xffff00, 0xc000c0, 0xff0000, 0x0, 0xffff, 0xffff00, 0xff0000,
+			0x0, 0xff0000, 0xff00, 0xffff, 0x0, 0xffff, 0xffff00, 0xffffff, 0x0, 0xffff00, 0xff00, 0xffffff, 0x0, 0xffff, 0xff00, 0xffffff };
 		self->pixels[(frame << 16) + i] = PALETTE[paletteOffset + (content[(frame << 14) + (i >> 2)] >> ((i & 3) << 1) & 3)];
 	}
 }
@@ -22707,7 +23409,7 @@ static bool RECOIL_DecodeBks(RECOIL *self, uint8_t const *content, int contentLe
 		return true;
 	case 16385:
 		;
-		int palette = content[16384];
+		int palette = content[0x4000];
 		if (palette > 15)
 			return false;
 		return RECOIL_DecodeBkColor(self, content, palette);
@@ -22718,8 +23420,8 @@ static bool RECOIL_DecodeBks(RECOIL *self, uint8_t const *content, int contentLe
 		return RECOIL_ApplyBlend(self);
 	case 32770:
 		;
-		int palette1 = content[32768];
-		int palette2 = content[32769];
+		int palette1 = content[0x8000];
+		int palette2 = content[0x8001];
 		if (palette1 > 15 || palette2 > 15)
 			return false;
 		RECOIL_SetSize(self, 256, 256, RECOILResolution_BK1X1, 2);
@@ -22742,7 +23444,7 @@ static bool RECOIL_DecodeVectorSpr(RECOIL *self, uint8_t const *content, int con
 		return false;
 	for (int i = 0; i < 16; i++) {
 		int c = content[i];
-		self->contentPalette[i] = (c & 7) * 73 >> 1 << 16 | (c >> 3 & 7) * 72 >> 1 << 8 | (c >> 6) * 85;
+		self->contentPalette[i] = (c & 7) * 0x49 >> 1 << 16 | (c >> 3 & 7) * 0x48 >> 1 << 8 | (c >> 6) * 0x55;
 	}
 	RECOIL_SetSize(self, 256, 256, RECOILResolution_VECTOR1X1, 1);
 	for (int y = 0; y < 256; y++) {
@@ -22773,7 +23475,7 @@ static bool RECOIL_IsPaint256(const char *filename)
 		return false;
 	if (i > 0 && filename[i - 1] != '/' && filename[i - 1] != '\\')
 		return false;
-	return (filename[i] | 32) == 'p' && (filename[i + 1] | 32) == 'a' && (filename[i + 2] | 32) == 'i' && (filename[i + 3] | 32) == 'n' && (filename[i + 4] | 32) == 't' && filename[i + 5] != '/' && filename[i + 5] != '\\';
+	return (filename[i] | 0x20) == 'p' && (filename[i + 1] | 0x20) == 'a' && (filename[i + 2] | 0x20) == 'i' && (filename[i + 3] | 0x20) == 'n' && (filename[i + 4] | 0x20) == 't' && filename[i + 5] != '/' && filename[i + 5] != '\\';
 }
 
 static bool RECOIL_DecodePic(RECOIL *self, const char *filename, uint8_t const *content, int contentLength)
@@ -22815,33 +23517,45 @@ static bool RECOIL_DecodeScr(RECOIL *self, const char *filename, uint8_t const *
 		RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 1);
 		RECOIL_DecodeZx(self, content, 0, -1, -3, 0);
 		return true;
+	case 6160:
+		return RECOIL_DecodeAmstradScr(self, filename, content, contentLength) || RECOIL_DecodeRad(self, content, contentLength);
 	case 6912:
 	case 6913:
 		RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 1);
-		RECOIL_DecodeZx(self, content, 0, 6144, 3, 0);
+		RECOIL_DecodeZx(self, content, 0, 0x1800, 3, 0);
 		return true;
 	case 6976:
-		RECOIL_SetUlaPlus(self, content, 6912);
-		RECOIL_DecodeZx(self, content, 0, 6144, 3, 0);
+		RECOIL_SetUlaPlus(self, RECOILResolution_SPECTRUM_ULA_PLUS1X1, content, 0x1b00, 64);
+		RECOIL_DecodeZx(self, content, 0, 0x1800, 3, 0);
 		return true;
 	case 12288:
-		RECOIL_SetZx(self, RECOILResolution_TIMEX1X1, 1);
-		RECOIL_DecodeZx(self, content, 0, 6144, -1, 0);
-		return true;
+		return RECOIL_DecodeThc(self, content, contentLength);
 	case 12289:
-		RECOIL_SetSize(self, 512, 384, RECOILResolution_TIMEX1X2, 1);
-		RECOIL_DecodeTimexHires(self, content, 0, 0);
-		return true;
+		return RECOIL_DecodeThr(self, content, contentLength);
 	case 12352:
-		RECOIL_SetUlaPlus(self, content, 12288);
-		RECOIL_DecodeZx(self, content, 0, 6144, -1, 0);
-		return true;
+		return RECOIL_DecodeTcu(self, content, contentLength);
+	case 13824:
+		return RECOIL_DecodeGsc(self, content, contentLength);
+	case 13825:
+		return RECOIL_DecodeSkl(self, content, contentLength);
+	case 15360:
+		return RECOIL_DecodeHrc(self, content, contentLength);
+	case 15456:
+		return RECOIL_DecodeHrx(self, content, contentLength);
 	case 16000:
+		if (RECOIL_DecodeAmstradScr(self, filename, content, contentLength))
+			return true;
 		RECOIL_SetSize(self, 640, 400, RECOILResolution_MC05151X2, 1);
 		self->contentPalette[0] = 0;
-		self->contentPalette[1] = 16777215;
+		self->contentPalette[1] = 0xffffff;
 		RECOIL_DecodeScaledBitplanes(self, content, 0, 640, 200, 1, false, NULL);
 		return true;
+	case 30720:
+		return RECOIL_DecodeHgs(self, content, contentLength);
+	case 30721:
+		return RECOIL_DecodeHkl(self, content, contentLength);
+	case 30913:
+		return RECOIL_DecodeXkl(self, content, contentLength);
 	case 32768:
 		return RECOIL_DecodeAppleIIShr(self, content, contentLength);
 	default:
@@ -22855,7 +23569,8 @@ static bool RECOIL_DecodeFlfFont(RECOIL *self, uint8_t const *content, int conte
 		return false;
 	int width = columns << 3;
 	int height = rows << 3;
-	RECOIL_SetSize(self, width, height, resolution, 1);
+	if (!RECOIL_SetSize(self, width, height, resolution, 1))
+		return false;
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) {
 			int offset = contentOffset + ((y >> 3) * columns + (x >> 3)) * 12;
@@ -22904,15 +23619,15 @@ static bool RECOIL_DecodeFlf(RECOIL *self, uint8_t const *content, int contentLe
 		return RECOIL_DecodeFlfFont(self, content, 18, contentLength, 40, 25, RECOILResolution_C641X1, self->c64Palette, 16, 7, 1);
 	case 7:
 		;
-		int columns = content[15];
-		int rows = content[16];
+		int columns = content[0xf];
+		int rows = content[0x10];
 		int length = columns * rows;
-		return contentLength >= 45 + (length << 1) && RECOIL_DecodePetScreen(self, content, 29 + length, 29, content[13], columns, rows);
+		return contentLength >= 0x2d + (length << 1) && RECOIL_DecodePetScreen(self, content, 0x1d + length, 0x1d, content[0xd], columns, rows);
 	case 9:
 		if (content[12] != 6)
 			return false;
-		return RECOIL_DecodeFlfFont(self, content, 20, contentLength, content[18], content[19], RECOILResolution_VIC202X1, RECOIL_VIC20_PALETTE, 8, 6, 3);
-	case 11:
+		return RECOIL_DecodeFlfFont(self, content, 20, contentLength, content[0x12], content[0x13], RECOILResolution_VIC202X1, RECOIL_VIC20_PALETTE, 8, 6, 3);
+	case 0xb:
 		if (contentLength != 64269)
 			return false;
 		int c;
@@ -22938,24 +23653,24 @@ static bool RECOIL_DecodeFlf(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_SetSize(self, 320, 200, RECOILResolution_PC1X1, 1);
 		RECOIL_DecodeBytes(self, content, 13);
 		return true;
-	case 12:
+	case 0xc:
 		RECOIL_SetSize(self, 320, 200, RECOILResolution_AMIGA1X1, 1);
 		return RECOIL_DecodeFlfBytes(self, content, contentLength);
-	case 13:
+	case 0xd:
 		RECOIL_SetSize(self, 320, 256, RECOILResolution_AMIGA1X1, 1);
 		return RECOIL_DecodeFlfBytes(self, content, contentLength);
-	case 22:
+	case 0x16:
 		RECOIL_SetSize(self, 320, 200, RECOILResolution_ST1X1, 1);
 		return RECOIL_DecodeFlfBytes(self, content, contentLength);
-	case 24:
-		if (content[12] != 11 || contentLength != 32269)
+	case 0x18:
+		if (content[12] != 0xb || contentLength != 32269)
 			return false;
-		RECOIL_SetAmstradFirmwarePalette(self, content, 32205, 16);
+		RECOIL_SetAmstradFirmwarePalette(self, content, 0x7dcd, 16);
 		RECOIL_SetSize(self, 320, 200, RECOILResolution_AMSTRAD2X1, 1);
 		RECOIL_DecodeBytes(self, content, 13);
 		return true;
-	case 25:
-		if (content[12] != 11 || contentLength < 282)
+	case 0x19:
+		if (content[12] != 0xb || contentLength < 282)
 			return false;
 		int width = RECOIL_Get32LittleEndian(content, 13);
 		int height = RECOIL_Get32LittleEndian(content, 17);
@@ -22964,14 +23679,14 @@ static bool RECOIL_DecodeFlf(RECOIL *self, uint8_t const *content, int contentLe
 		RECOIL_SetAmstradFirmwarePalette(self, content, contentLength - 64, 16);
 		RECOIL_DecodeBytes(self, content, 25);
 		return true;
-	case 26:
-		if (content[12] != 12)
+	case 0x1a:
+		if (content[12] != 0xc)
 			return false;
 		switch (content[13]) {
 		case 4:
 			if (contentLength != 82190)
 				return false;
-			self->contentPalette[1] = 16777215;
+			self->contentPalette[1] = 0xffffff;
 			RECOIL_SetSize(self, 320, 256, RECOILResolution_BBC1X1, 1);
 			RECOIL_DecodeBytes(self, content, 13);
 			return true;
@@ -22985,11 +23700,11 @@ static bool RECOIL_DecodeFlf(RECOIL *self, uint8_t const *content, int contentLe
 		default:
 			return false;
 		}
-	case 27:
+	case 0x1b:
 		RECOIL_SetSize(self, 320, 200, RECOILResolution_PC1X1, 1);
 		return RECOIL_DecodeFlfBytes(self, content, contentLength);
-	case 28:
-		if (content[12] != 14 || contentLength < 49165)
+	case 0x1c:
+		if (content[12] != 0xe || contentLength < 49165)
 			return false;
 		RECOIL_SetZx(self, RECOILResolution_SPECTRUM1X1, 1);
 		RECOIL_DecodeBytes(self, content, 13);
@@ -23009,6 +23724,7 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 543780148:
 	case 543977524:
 	case 544043060:
+	case 540423221:
 	case 543372342:
 	case 538976353:
 	case 544355425:
@@ -23052,18 +23768,19 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 540303970:
 	case 540369506:
 	case 543646306:
+	case 544039522:
 	case 544236642:
 	case 543975010:
 	case 1768711778:
 	case 540632930:
+	case 540618855:
+	case 544237410:
 	case 543975778:
+	case 543648610:
+	case 544435042:
 	case 1937076834:
 	case 538996841:
 	case 1952672112:
-	case 540618855:
-	case 544237410:
-	case 543648610:
-	case 544435042:
 	case 540109922:
 	case 540175458:
 	case 540240994:
@@ -23227,7 +23944,9 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 538997607:
 	case 1936157033:
 	case 543896115:
+	case 543388519:
 	case 544109927:
+	case 544039272:
 	case 544039528:
 	case 544434022:
 	case 544108397:
@@ -23238,13 +23957,17 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 543385192:
 	case 543450728:
 	case 543319912:
+	case 543713128:
+	case 543975272:
 	case 544368488:
+	case 544434024:
 	case 544041320:
 	case 544237928:
 	case 544369000:
 	case 543517800:
 	case 543583336:
 	case 543517032:
+	case 543976296:
 	case 544369768:
 	case 543387752:
 	case 543780968:
@@ -23253,9 +23976,11 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 538997352:
 	case 540177000:
 	case 543777640:
+	case 543388264:
 	case 543650408:
 	case 544043624:
 	case 544436840:
+	case 544764520:
 	case 540177256:
 	case 540238441:
 	case 543777385:
@@ -23271,7 +23996,6 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 1987339108:
 	case 1885693284:
 	case 538997348:
-	case 544039272:
 	case 913138024:
 	case 946692456:
 	case 544039532:
@@ -23335,6 +24059,7 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 538993517:
 	case 543712109:
 	case 543777645:
+	case 544039789:
 	case 544236397:
 	case 1886413677:
 	case 544433005:
@@ -23426,6 +24151,7 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 543388528:
 	case 543585136:
 	case 538981489:
+	case 543449458:
 	case 543646066:
 	case 1667719538:
 	case 544235890:
@@ -23465,14 +24191,15 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 540570227:
 	case 543253363:
 	case 543318899:
+	case 543257203:
 	case 543384435:
+	case 544436851:
+	case 543910521:
+	case 544367475:
 	case 540042355:
 	case 540107891:
 	case 540173427:
 	case 544630131:
-	case 544436851:
-	case 543910521:
-	case 544367475:
 	case 540239731:
 	case 543516531:
 	case 544761715:
@@ -23486,8 +24213,10 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 543778931:
 	case 544237683:
 	case 544368755:
+	case 544434291:
 	case 544761971:
 	case 543582579:
+	case 543976307:
 	case 544238451:
 	case 543387763:
 	case 543453299:
@@ -23512,7 +24241,10 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 543651955:
 	case 544438387:
 	case 544236404:
+	case 544564084:
 	case 540108660:
+	case 543385716:
+	case 544368756:
 	case 544041332:
 	case 544237940:
 	case 540306548:
@@ -23542,6 +24274,7 @@ bool RECOIL_IsOurFile(const char *filename)
 	case 543452791:
 	case 543975032:
 	case 543254392:
+	case 543976312:
 	case 544238712:
 	case 544041338:
 	case 540306810:
@@ -23573,6 +24306,8 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_Decode4pl(self, content, contentLength);
 	case 544043060:
 		return RECOIL_Decode4pm(self, content, contentLength);
+	case 540423221:
+		return RECOIL_Decode546(self, content, contentLength);
 	case 543372342:
 		return RECOIL_Decode64c(self, content, contentLength);
 	case 538976353:
@@ -23581,7 +24316,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeA4r(self, content, contentLength);
 	case 540292705:
 	case 543648119:
-		return contentLength == 10242 && RECOIL_DecodeC64Multicolor(self, content, 2, 8194, 9218, 10241);
+		return contentLength == 10242 && RECOIL_DecodeC64Multicolor(self, content, 2, 0x2002, 0x2402, 0x2801);
 	case 544432481:
 	case 543715433:
 	case 543519336:
@@ -23647,6 +24382,8 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeBb5(self, content, contentLength, RECOIL_BBC_PALETTE2_BIT);
 	case 543646306:
 		return RECOIL_DecodeBbg(self, content, contentLength);
+	case 544039522:
+		return RECOIL_DecodeIff(self, content, contentLength, RECOILResolution_PC1X1);
 	case 544236642:
 		return RECOIL_DecodeBdp(self, content, contentLength);
 	case 543975010:
@@ -23712,7 +24449,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 543777635:
 		return RECOIL_DecodeCci(self, content, contentLength);
 	case 544564323:
-		return contentLength == 10277 && RECOIL_DecodeC64Multicolor(self, content, 275, 8275, 9275, 10275);
+		return contentLength == 10277 && RECOIL_DecodeC64Multicolor(self, content, 0x113, 0x2053, 0x243b, 0x2823);
 	case 540108131:
 	case 540173667:
 	case 540239203:
@@ -23730,7 +24467,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 540567651:
 		return RECOIL_DecodeCh8(self, content, contentLength);
 	case 543516771:
-		return contentLength == 20482 && RECOIL_DecodeC64Multicolor(self, content, 2, 16898, 18434, 20479);
+		return contentLength == 20482 && RECOIL_DecodeC64Multicolor(self, content, 2, 0x4202, 0x4802, 0x4fff);
 	case 544368739:
 		return RECOIL_DecodeChr(self, content, contentLength);
 	case 544434275:
@@ -23945,8 +24682,12 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 1936157033:
 	case 543896115:
 		return RECOIL_DecodeApfShr(self, content, contentLength);
+	case 543388519:
+		return RECOIL_DecodeGsc(self, content, contentLength);
 	case 544109927:
 		return RECOIL_DecodeGun(self, content, contentLength);
+	case 544039272:
+		return RECOIL_DecodeIff(self, content, contentLength, RECOILResolution_AMIGA1X1) || RECOIL_DecodeElementZxHam(self, content, contentLength);
 	case 544039528:
 	case 544434022:
 	case 544108397:
@@ -23963,8 +24704,14 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeHfc(self, content, contentLength);
 	case 543319912:
 		return RECOIL_DecodeHgb(self, content, contentLength);
+	case 543713128:
+		return RECOIL_DecodeHgfx(self, content, contentLength, 512, 0);
+	case 543975272:
+		return RECOIL_DecodeHgfx(self, content, contentLength, 256, 0);
 	case 544368488:
 		return RECOIL_DecodeHgr(self, content, contentLength);
+	case 544434024:
+		return RECOIL_DecodeHgs(self, content, contentLength);
 	case 544041320:
 		return RECOIL_DecodeHim(self, content, contentLength);
 	case 544237928:
@@ -23976,6 +24723,8 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 543583336:
 	case 543517032:
 		return RECOIL_DecodeHlf(self, content, contentLength);
+	case 543976296:
+		return RECOIL_DecodeHkl(self, content, contentLength);
 	case 544369768:
 		return RECOIL_DecodeHlr(self, content, contentLength);
 	case 543387752:
@@ -23991,12 +24740,16 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 540177000:
 	case 543777640:
 		return RECOIL_DecodeHr2(self, content, contentLength);
+	case 543388264:
+		return RECOIL_DecodeHrc(self, content, contentLength);
 	case 543650408:
 		return RECOIL_DecodeHrg(self, content, contentLength);
 	case 544043624:
 		return RECOIL_DecodeHrm(self, content, contentLength);
 	case 544436840:
 		return RECOIL_DecodeHrs(self, content, contentLength);
+	case 544764520:
+		return RECOIL_DecodeHrx(self, content, contentLength);
 	case 540177256:
 		return RECOIL_DecodeHs2(self, content, contentLength);
 	case 540238441:
@@ -24017,7 +24770,6 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 1987339108:
 	case 1885693284:
 	case 538997348:
-	case 544039272:
 	case 913138024:
 	case 946692456:
 	case 544039532:
@@ -24044,7 +24796,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 538996073:
 		return RECOIL_DecodeIm(self, content, contentLength);
 	case 543649129:
-		return RECOIL_DecodeStImg(self, content, contentLength) || RECOIL_DecodeZxImg(self, content, contentLength) || RECOIL_DecodeArtMaster88(self, content, contentLength) || RECOIL_DecodeDaVinci(self, content, contentLength);
+		return RECOIL_DecodeStImg(self, content, contentLength) || RECOIL_DecodeGsc(self, content, contentLength) || RECOIL_DecodeArtMaster88(self, content, contentLength) || RECOIL_DecodeDaVinci(self, content, contentLength);
 	case 1735223668:
 	case 1735223672:
 		return RECOIL_DecodeStImg(self, content, contentLength);
@@ -24073,7 +24825,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 543716201:
 		return RECOIL_DecodeIsh(self, content, contentLength);
 	case 544043881:
-		return contentLength == 10218 && RECOIL_DecodeC64Multicolor(self, content, 1026, 9218, 2, 9217);
+		return contentLength == 10218 && RECOIL_DecodeC64Multicolor(self, content, 0x402, 0x2402, 2, 0x2401);
 	case 544502633:
 		return RECOIL_DecodeIst(self, content, contentLength);
 	case 544237418:
@@ -24129,6 +24881,8 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeMch(self, content, contentLength);
 	case 543777645:
 		return RECOIL_DecodeMci(self, content, contentLength);
+	case 544039789:
+		return RECOIL_DecodeMcm(self, content, contentLength);
 	case 544236397:
 		return RECOIL_DecodeMcp(self, content, contentLength);
 	case 1886413677:
@@ -24215,7 +24969,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeP4i(self, content, contentLength);
 	case 540292720:
 	case 544828518:
-		return contentLength == 10050 && RECOIL_DecodeC64Multicolor(self, content, 2050, 1026, 2, 2049);
+		return contentLength == 10050 && RECOIL_DecodeC64Multicolor(self, content, 0x802, 0x402, 2, 0x801);
 	case 540238192:
 		return RECOIL_DecodeStPpp(self, content, contentLength);
 	case 543383920:
@@ -24296,6 +25050,8 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodePsf(self, content, contentLength);
 	case 538981489:
 		return RECOIL_DecodeQ4(self, content, contentLength);
+	case 543449458:
+		return RECOIL_DecodeRad(self, content, contentLength);
 	case 543646066:
 		return RECOIL_DecodeRag(self, content, contentLength);
 	case 1667719538:
@@ -24323,7 +25079,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 540306802:
 		return RECOIL_DecodeRm(self, content, contentLength, 4, RECOILResolution_XE2X1);
 	case 538996850:
-		return contentLength == 10242 && RECOIL_DecodeC64Multicolor(self, content, 1026, 2, 9218, -1);
+		return contentLength == 10242 && RECOIL_DecodeC64Multicolor(self, content, 0x402, 2, 0x2402, -1);
 	case 544174194:
 	case 543713639:
 		return RECOIL_DecodeRpo(self, content, contentLength);
@@ -24333,7 +25089,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 544438642:
 		return RECOIL_DecodeRys(self, content, contentLength);
 	case 544366963:
-		return contentLength == 10219 && RECOIL_DecodeC64Multicolor(self, content, 1026, 2, 9218, 1010);
+		return contentLength == 10219 && RECOIL_DecodeC64Multicolor(self, content, 0x402, 2, 0x2402, 0x3f2);
 	case 540044387:
 	case 540109923:
 	case 540175459:
@@ -24361,6 +25117,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeSc8(self, filename, content, contentLength);
 	case 543253363:
 	case 543318899:
+	case 543257203:
 		return RECOIL_DecodeSca(self, filename, content, contentLength);
 	case 543384435:
 	case 544436851:
@@ -24400,13 +25157,15 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 	case 544237683:
 		return RECOIL_DecodeShp(self, content, contentLength);
 	case 544368755:
-		return RECOIL_DecodeApfShr(self, content, contentLength) || RECOIL_DecodeAppleIIShr(self, content, contentLength) || RECOIL_DecodeSh3(self, content, contentLength) || RECOIL_DecodeTrsShr(self, content, contentLength);
+		return RECOIL_DecodeApfShr(self, content, contentLength) || RECOIL_DecodeAppleIIShr(self, content, contentLength) || RECOIL_DecodeSh3(self, content, contentLength) || RECOIL_DecodeHgfx(self, content, contentLength, 512, 1) || RECOIL_DecodeTrsShr(self, content, contentLength);
 	case 544434291:
 		return RECOIL_DecodeShs(self, content, contentLength);
 	case 544761971:
 		return RECOIL_DecodeShx(self, content, contentLength);
 	case 543582579:
 		return RECOIL_DecodeAtari8Sif(self, content, contentLength) || RECOIL_DecodeC64Sif(self, content, contentLength);
+	case 543976307:
+		return RECOIL_DecodeSkl(self, content, contentLength);
 	case 544238451:
 		return RECOIL_DecodeSkp(self, content, contentLength);
 	case 543387763:
@@ -24439,7 +25198,7 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeSs3(self, content, contentLength);
 	case 540308339:
 	case 879977331:
-		return RECOIL_DecodeSs4(self, content, contentLength);
+		return RECOIL_DecodeSs4(self, content, contentLength) || RECOIL_DecodeSsx(self, content, contentLength);
 	case 543322995:
 		return RECOIL_DecodeSsb(self, content, contentLength);
 	case 544764787:
@@ -24454,8 +25213,14 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeSxs(self, content, contentLength);
 	case 544236404:
 		return RECOIL_DecodeTcp(self, content, contentLength);
+	case 544564084:
+		return RECOIL_DecodeTcu(self, content, contentLength);
 	case 540108660:
 		return RECOIL_DecodeTg1(self, content, contentLength);
+	case 543385716:
+		return RECOIL_DecodeThc(self, content, contentLength);
+	case 544368756:
+		return RECOIL_DecodeThr(self, content, contentLength);
 	case 544041332:
 		return RECOIL_DecodeTim(self, content, contentLength);
 	case 544237940:
@@ -24507,6 +25272,8 @@ bool RECOIL_Decode(RECOIL *self, const char *filename, uint8_t const *content, i
 		return RECOIL_DecodeXfl(self, content, contentLength);
 	case 543254392:
 		return RECOIL_DecodeXga(self, content, contentLength);
+	case 543976312:
+		return RECOIL_DecodeXkl(self, content, contentLength);
 	case 544238712:
 		return RECOIL_DecodeXlp(self, content, contentLength);
 	case 544041338:
@@ -24563,6 +25330,10 @@ const char *RECOIL_GetPlatform(const RECOIL *self)
 	case RECOILResolution_AMSTRAD2X1:
 	case RECOILResolution_AMSTRAD1X2:
 		return "Amstrad CPC";
+	case RECOILResolution_AMSTRAD_PLUS1X1:
+	case RECOILResolution_AMSTRAD_PLUS2X1:
+	case RECOILResolution_AMSTRAD_PLUS1X2:
+		return "Amstrad plus";
 	case RECOILResolution_APPLE_I_I1X1:
 		return "Apple II";
 	case RECOILResolution_APPLE_I_IE1X2:
@@ -24671,8 +25442,13 @@ const char *RECOIL_GetPlatform(const RECOIL *self)
 		return "ZX Spectrum ULAplus";
 	case RECOILResolution_ZX_EVOLUTION1X1:
 		return "ZX Evolution";
+	case RECOILResolution_ZX_UNO2X2:
+		return "ZX-Uno";
 	case RECOILResolution_SPECTRUM_NEXT1X1:
 		return "ZX Spectrum Next";
+	case RECOILResolution_ELEMENT_ZX1X1:
+	case RECOILResolution_ELEMENT_ZX1X2:
+		return "eLeMeNt ZX";
 	case RECOILResolution_TIMEX1X1:
 	case RECOILResolution_TIMEX1X2:
 		return "Timex 2048";
@@ -24693,6 +25469,7 @@ int RECOIL_GetOriginalWidth(const RECOIL *self)
 	case RECOILResolution_AMIGA2X1:
 	case RECOILResolution_AMIGA_HAME2X1:
 	case RECOILResolution_AMSTRAD2X1:
+	case RECOILResolution_AMSTRAD_PLUS2X1:
 	case RECOILResolution_XE2X1:
 	case RECOILResolution_XE2X2:
 	case RECOILResolution_VBXE2X1:
@@ -24706,6 +25483,7 @@ int RECOIL_GetOriginalWidth(const RECOIL *self)
 	case RECOILResolution_MSX22X1I:
 	case RECOILResolution_MSX2_PLUS2X1I:
 	case RECOILResolution_SAM_COUPE2X1I:
+	case RECOILResolution_ZX_UNO2X2:
 		return self->width >> 1;
 	case RECOILResolution_AMIGA4X1:
 	case RECOILResolution_MSX14X4:
@@ -24727,6 +25505,7 @@ int RECOIL_GetOriginalHeight(const RECOIL *self)
 	switch (self->resolution) {
 	case RECOILResolution_AMIGA1X2:
 	case RECOILResolution_AMSTRAD1X2:
+	case RECOILResolution_AMSTRAD_PLUS1X2:
 	case RECOILResolution_APPLE_I_IE1X2:
 	case RECOILResolution_APPLE_I_I_G_S1X2:
 	case RECOILResolution_XE2X2:
@@ -24741,9 +25520,11 @@ int RECOIL_GetOriginalHeight(const RECOIL *self)
 	case RECOILResolution_PC881X2:
 	case RECOILResolution_SAM_COUPE1X2:
 	case RECOILResolution_SPECTRUM_PROFI1X2:
+	case RECOILResolution_ELEMENT_ZX1X2:
 	case RECOILResolution_TIMEX1X2:
 	case RECOILResolution_TRS1X2:
 	case RECOILResolution_COCO2X2:
+	case RECOILResolution_ZX_UNO2X2:
 		return self->height >> 1;
 	case RECOILResolution_AMIGA1X4:
 	case RECOILResolution_MSX14X4:
@@ -24760,8 +25541,18 @@ int RECOIL_GetOriginalHeight(const RECOIL *self)
 int RECOIL_GetXPixelsPerMeter(const RECOIL *self)
 {
 	switch (self->resolution) {
+	case RECOILResolution_AMSTRAD1X1:
+	case RECOILResolution_AMSTRAD2X1:
+	case RECOILResolution_AMSTRAD_PLUS1X1:
+	case RECOILResolution_AMSTRAD_PLUS2X1:
+		return self->ntsc ? 1710 : 1423;
+	case RECOILResolution_AMSTRAD1X2:
+	case RECOILResolution_AMSTRAD_PLUS1X2:
+		return self->ntsc ? 3421 : 2846;
 	case RECOILResolution_APPLE_I_I1X1:
-		return 1530;
+		return self->ntsc ? 1530 : 1267;
+	case RECOILResolution_APPLE_I_IE1X2:
+		return self->ntsc ? 3061 : 2535;
 	case RECOILResolution_XE1X1:
 	case RECOILResolution_XE2X1:
 	case RECOILResolution_XE4X1:
@@ -24792,14 +25583,21 @@ int RECOIL_GetXPixelsPerMeter(const RECOIL *self)
 	case RECOILResolution_MSX14X4:
 	case RECOILResolution_MSX21X1:
 	case RECOILResolution_MSX2_PLUS1X1:
-		return 1148;
+		return self->ntsc ? 1148 : 955;
 	case RECOILResolution_MSX21X2:
 	case RECOILResolution_MSX21X1I:
 	case RECOILResolution_MSX22X1I:
 	case RECOILResolution_MSX2_PLUS2X1I:
-		return 2296;
+		return self->ntsc ? 2296 : 1910;
 	case RECOILResolution_ORIC1X1:
 		return 1067;
+	case RECOILResolution_SAM_COUPE1X1:
+		return 1067;
+	case RECOILResolution_SAM_COUPE1X2:
+	case RECOILResolution_SAM_COUPE2X1I:
+		return 2134;
+	case RECOILResolution_TANDY1X1:
+		return 1530;
 	case RECOILResolution_VECTOR1X1:
 		return 1067;
 	case RECOILResolution_ZX811X1:
@@ -24813,6 +25611,9 @@ int RECOIL_GetXPixelsPerMeter(const RECOIL *self)
 		return 1245;
 	case RECOILResolution_TIMEX1X2:
 		return 2490;
+	case RECOILResolution_COCO1X1:
+	case RECOILResolution_COCO2X2:
+		return 1530;
 	default:
 		return 0;
 	}
@@ -24821,8 +25622,18 @@ int RECOIL_GetXPixelsPerMeter(const RECOIL *self)
 int RECOIL_GetYPixelsPerMeter(const RECOIL *self)
 {
 	switch (self->resolution) {
+	case RECOILResolution_AMSTRAD1X1:
+	case RECOILResolution_AMSTRAD2X1:
+	case RECOILResolution_AMSTRAD_PLUS1X1:
+	case RECOILResolution_AMSTRAD_PLUS2X1:
+		return self->ntsc ? 1312 : 1312;
+	case RECOILResolution_AMSTRAD1X2:
+	case RECOILResolution_AMSTRAD_PLUS1X2:
+		return self->ntsc ? 2624 : 2624;
 	case RECOILResolution_APPLE_I_I1X1:
-		return 1312;
+		return self->ntsc ? 1312 : 1312;
+	case RECOILResolution_APPLE_I_IE1X2:
+		return self->ntsc ? 2624 : 2624;
 	case RECOILResolution_XE1X1:
 	case RECOILResolution_XE2X1:
 	case RECOILResolution_XE4X1:
@@ -24852,13 +25663,20 @@ int RECOIL_GetYPixelsPerMeter(const RECOIL *self)
 	case RECOILResolution_MSX14X4:
 	case RECOILResolution_MSX21X1:
 	case RECOILResolution_MSX2_PLUS1X1:
-		return 1312;
+		return self->ntsc ? 1312 : 1312;
 	case RECOILResolution_MSX21X2:
 	case RECOILResolution_MSX21X1I:
 	case RECOILResolution_MSX22X1I:
 	case RECOILResolution_MSX2_PLUS2X1I:
-		return 2624;
+		return self->ntsc ? 2624 : 2624;
 	case RECOILResolution_ORIC1X1:
+		return 1312;
+	case RECOILResolution_SAM_COUPE1X1:
+		return 1312;
+	case RECOILResolution_SAM_COUPE1X2:
+	case RECOILResolution_SAM_COUPE2X1I:
+		return 2624;
+	case RECOILResolution_TANDY1X1:
 		return 1312;
 	case RECOILResolution_VECTOR1X1:
 		return 1312;
@@ -24873,6 +25691,9 @@ int RECOIL_GetYPixelsPerMeter(const RECOIL *self)
 		return 1312;
 	case RECOILResolution_TIMEX1X2:
 		return 2624;
+	case RECOILResolution_COCO1X1:
+	case RECOILResolution_COCO2X2:
+		return 1312;
 	default:
 		return 0;
 	}
