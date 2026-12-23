@@ -8,7 +8,7 @@ def readme():
 
 setup(
     name="pyrecoil",
-    version="0.3.11",
+    version="0.3.12",
     packages=['recoil'],
     ext_modules=[recoil_module],
     include_package_data=True,
